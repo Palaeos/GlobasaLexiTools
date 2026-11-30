@@ -1,0 +1,14 @@
+{
+  "name": "globasa-sense-vetter-web",
+  "private": true,
+  "type": "module",
+  "description": "Static web sense vetter (ExcelJS in the browser). Node is only needed to vendor ExcelJS and for the tests (jsdom, fake-indexeddb).",
+  "scripts": {
+    "test": "echo \"usage: test/run.sh COPY_OF_SHEET.xlsx OUTDIR (see the header of test/run.sh)\""
+  },
+  "devDependencies": {
+    "exceljs": "4.4.0",
+    "fake-indexeddb": "6.0.0",
+    "jsdom": "24.1.3"
+  }
+}

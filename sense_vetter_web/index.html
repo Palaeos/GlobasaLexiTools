@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Globasa Sense Vetter</title>
+<link rel="stylesheet" href="vetter.css">
+<!-- ExcelJS, vendored (version pinned in sense_vetter_web/package.json; MIT, vendor/exceljs.LICENSE.txt) -->
+<script src="vendor/exceljs.min.js"></script>
+
+<section id="start">
+  <h2>Globasa Sense Vetter</h2>
+  <p>Does a Wiktionary sense of an English word express the meaning of the Globasa word? Score each sense
+    from 1 to 5 in your own column of the shared senses sheet. Everything stays in this browser: the sheet is
+    read here, your scores are kept here as you go, and you download the revised sheet when you are done.</p>
+  <div class="box">
+    <b>1. Your copy of the sheet</b> (<code>GLB_ENG_WiktionarySenses.xlsx</code>)<br>
+    <input type="file" id="file" accept=".xlsx">
+    <div id="resume"></div>
+    <div class="note">Large sheets take a while to read (about 10 to 30 seconds) and need 1 to 2 GB of memory.</div>
+  </div>
+  <div class="box" id="namebox" hidden>
+    <b>2. Your pseudonym</b> (never your real name)<br>
+    <select id="vetter" aria-label="Your column"></select>
+    <input id="newname" placeholder="New pseudonym" size="16" aria-label="New pseudonym" hidden>
+    <button id="usename">Start vetting</button>
+    <div class="note" id="namehelp">Choose your column, or a new pseudonym: it takes the first free yellow
+      column of the sheet when you download it.</div>
+    <div class="error" id="nameerror"></div>
+  </div>
+  <div class="box">
+    <b>Scale</b>: 5 applies · 4 probably applies · 3 unsure · 2 probably not · 1 does not apply.
+    The mean of everyone's scores decides: 4 or more accepted, 2 or less rejected, otherwise undecided.
+    <div class="owner-note" id="ownernote"></div>
+  </div>
+  <div id="loadstatus" class="note" aria-live="polite"></div>
+</section>
+
+<div id="app" hidden>
+<header>
+  <h1>Sense Vetter</h1>
+  <span id="tally"></span>
+  <select id="scope" aria-label="Which senses">
+    <option value="all">All senses (the sheet's order)</option>
+    <option value="unmarked">Words you have not scored yet (per part of speech)</option>
+    <option value="unsure">Senses you scored 3, or the scores leave undecided</option>
+  </select>
+  <select id="tag" aria-label="Browse by tag"><option value="">All tags</option></select>
+  <input id="q" placeholder="One word" size="12" aria-label="Show one word">
+  <label title="Hide the senses you have scored"><input type="checkbox" id="hide" checked> Hide scored</label>
+  <details class="prio"><summary title="Senses these vetters scored 4 or 5 come first (5 before 4), still grouped by word">Prioritise others</summary>
+    <div id="priolist"></div></details>
+  <button id="nextWord" title="Jump past this word's other senses to the next word (W; Q goes back a word)">Next word</button>
+  <button id="undo" title="Undo your last score (U)">Undo</button>
+  <button id="download" title="Download the sheet with your scores in your column">Download sheet</button>
+  <span class="keys"><kbd>5</kbd> applies <kbd>4</kbd> probably <kbd>3</kbd> unsure <kbd>2</kbd> probably not <kbd>1</kbd> doesn't (<kbd>Y</kbd> = 4, <kbd>N</kbd> = 2, <kbd>M</kbd> = 3) <kbd>P</kbd> peek other senses <kbd>J</kbd>/<kbd>S</kbd> next <kbd>K</kbd> back <kbd>W</kbd> next word <kbd>Q</kbd> previous word <kbd>U</kbd> undo <kbd>Esc</kbd> close peek</span>
+</header>
+<div id="status" aria-live="polite"></div>
+<main id="list"></main>
+<div id="more" class="empty" aria-live="polite"></div>
+</div>
+
+<script type="module" src="vetter.mjs"></script>
+</html>
