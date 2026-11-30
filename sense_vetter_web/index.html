@@ -41,12 +41,13 @@
   <span id="tally"></span>
   <select id="scope" aria-label="Which senses">
     <option value="all">All senses (the sheet's order)</option>
-    <option value="unmarked">Words you have not scored yet (per part of speech)</option>
+    <option value="unscored">Senses you have not scored yet (every word stays listed)</option>
     <option value="unsure">Senses you scored 3, or the scores leave undecided</option>
   </select>
   <select id="tag" aria-label="Browse by tag"><option value="">All tags</option></select>
   <input id="q" placeholder="One word" size="12" aria-label="Show one word">
   <label title="Hide the senses you have scored"><input type="checkbox" id="hide" checked> Hide scored</label>
+  <label title="Once you scored a sense 4 or 5 for a word's part of speech, hide its other candidate senses there (transitive and intransitive verbs count separately)"><input type="checkbox" id="hidedone"> Hide rest once one fits</label>
   <details class="prio"><summary title="Senses these vetters scored 4 or 5 come first (5 before 4), still grouped by word">Prioritise others</summary>
     <div id="priolist"></div></details>
   <button id="nextWord" title="Jump past this word's other senses to the next word (W; Q goes back a word)">Next word</button>

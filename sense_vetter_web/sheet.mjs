@@ -151,8 +151,9 @@ export function ownerScoreFor(map, key) {
   return map.has(k4) ? map.get(k4) : null;
 }
 
-export function senseIdOf(glb, sense) {
-  return `${String(glb).trim().toLowerCase()}\u0000${String(sense).trim()}`;
+export function senseIdOf(glb, sense, vt = "") {
+  const v = String(vt ?? "").trim();
+  return `${String(glb).trim().toLowerCase()}\u0000${String(sense).trim()}` + (v ? `\u0000${v}` : "");
 }
 
 function meanOf(values) {
@@ -243,7 +244,7 @@ export async function writeSheet(ExcelJS, buffer, { name, scores, owner, ownerNa
     const key = rowKey(header.map((_, i) => cellValue(values[i + 1])), col, sCol);
     const hasSense = key[0].trim() && key[4].trim();
     if (hasSense) {
-      const id = senseIdOf(key[0], key[4]);
+      const id = senseIdOf(key[0], key[4], key[3]);
       if (scores.has(id)) {
         const cell = row.getCell(mine), want = scores.get(id);
         if ((cell.value ?? null) !== want) { cell.value = want; written++; }

@@ -137,3 +137,10 @@ Run everything again:
   (they need the LMDBs and the server).
 - A vetter who loads two different files keeps one resumable file (the latest); scores are kept per file
   name + pseudonym.
+
+## Update 2026-11-30 (user requests)
+- **Word list decoupled from your own progress.** The view "Words you have not scored yet (per part of speech)" dropped a whole word + PoS once you scored any one of its senses. It is replaced by "Senses you have not scored yet": every word and PoS stays listed; only the senses you scored drop out.
+- **Hide rest once one fits** (checkbox, off by default, remembered per browser): once you score a sense 4 or 5 for a word + PoS, its other unscored candidates in that PoS are hidden. Undo brings them back.
+- **Ambitransitive verbs:** a verb sense is split by VerbType (transitive / intransitive / intransitive (-cu) / echo-transitive), so each use is scored and hidden separately. Sense id = word + label + VerbType; a score goes only to that VerbType's rows. Cards show the VerbType. Scores autosaved before the split are applied to all of a sense's VerbTypes (labelled fallback in the restore note). Sibling ranking still counts a split sense once, so the ranking stays identical to Python.
+- Tests: ranking parity 45,250 identical, 0 differ (1,193 split verb senses from 596 Python senses not compared); round trip PASSED, including an ambitransitive pair (absorbi transitive 5 / intransitive (-cu) 1) landing only on its own rows; UI smoke passed, including the unscored view and hide-rest checks.
+- Not changed: the local sense_vetter.py still scores a sense across all its VerbTypes, so push_owner_scores writes the owner's one score to every VerbType row.

@@ -96,6 +96,48 @@ check(head[0] === 5 && (firstFour < 0 || lastFive < firstFour), `prioritised: fi
 box.checked = false;
 $("priolist").dispatchEvent(new window.Event("change", { bubbles: true }));
 
+// The word list does not depend on what this vetter scored: a word + PoS with one scored sense
+// keeps its other senses in the "not scored yet" view, and the scored one alone drops out.
+{
+  const mineOf = s => V.S.session.get(s.id) ?? s.sheet.Smoke ?? null;
+  const scored = V.S.senses.find(s => mineOf(s) != null &&
+    V.S.byWord.get(s.word.toLowerCase()).some(o => o !== s && o.gloss_pos === s.gloss_pos && mineOf(o) == null));
+  $("hide").checked = false;
+  $("scope").value = "unscored";
+  $("scope").dispatchEvent(new window.Event("change", { bubbles: true }));
+  const inView = new Set(V.S.view.map(s => s.id));
+  const siblings = scored ? V.S.byWord.get(scored.word.toLowerCase()).filter(o => o !== scored && o.gloss_pos === scored.gloss_pos && mineOf(o) == null) : [];
+  check(Boolean(scored) && !inView.has(scored.id) && siblings.every(o => inView.has(o.id)),
+    `unscored view keeps ${scored?.word} (${scored?.gloss_pos}): ${siblings.length} unscored sibling(s) listed, the scored sense not`);
+  $("scope").value = "all"; $("hide").checked = true;
+  $("scope").dispatchEvent(new window.Event("change", { bubbles: true }));
+}
+
+// "Hide rest once one fits": a 4/5 in a word + PoS group (a verb's VerbType its own group)
+// hides that group's other unscored candidates; other groups of the word stay.
+{
+  const mineOf = s => V.S.session.get(s.id) ?? s.sheet.Smoke ?? null;
+  const grp = s => s.gloss_pos + (s.vt ? ` (${s.vt})` : "");
+  const ambi = V.S.senses.find(s => s.vt && mineOf(s) == null && V.S.byWord.get(s.word.toLowerCase())
+    .some(o => o.vt && o.vt !== s.vt && mineOf(o) == null)
+    && V.S.byWord.get(s.word.toLowerCase()).some(o => o !== s && grp(o) === grp(s) && mineOf(o) == null));
+  check(Boolean(ambi), `ambitransitive verb with candidates: ${ambi?.word} (${ambi?.vt})`);
+  if (ambi) {
+    $("q").value = ambi.word; $("q").dispatchEvent(new window.Event("change", { bubbles: true }));
+    const k = V.S.view.indexOf(ambi);
+    V.decide(k, "5");
+    $("hidedone").checked = true; $("hidedone").dispatchEvent(new window.Event("change", { bubbles: true }));
+    const ids = new Set(V.S.view.map(s => s.id));
+    const same = V.S.byWord.get(ambi.word.toLowerCase()).filter(o => o !== ambi && grp(o) === grp(ambi) && mineOf(o) == null);
+    const other = V.S.byWord.get(ambi.word.toLowerCase()).filter(o => grp(o) !== grp(ambi) && mineOf(o) == null);
+    check(same.length > 0 && same.every(o => !ids.has(o.id)) && other.length > 0 && other.every(o => ids.has(o.id)),
+      `hide rest: ${same.length} other ${grp(ambi)} candidate(s) hidden, ${other.length} in other groups (${[...new Set(other.map(grp))].join(", ")}) still listed`);
+    $("hidedone").checked = false; $("hidedone").dispatchEvent(new window.Event("change", { bubbles: true }));
+    V.undo();
+    $("q").value = ""; $("q").dispatchEvent(new window.Event("change", { bubbles: true }));
+  }
+}
+
 await settle(500);  // autosave
 const before = new Map(V.S.session);
 V.S.session = new Map();

@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import ExcelJS from "exceljs";
 import { readSheet, writeSheet, ownerMap, senseIdOf } from "../sheet.mjs";
 import { buildSenses } from "../model.mjs";
+import { baseSenseId } from "../rank.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const [copy, outDir, rankPy] = process.argv.slice(2);
@@ -49,9 +50,15 @@ if (rankPy) {
   const py = JSON.parse(fs.readFileSync(rankPy, "utf8"));
   let same = 0, diff = 0, missing = 0;
   const shown = [];
+  // Python ranks a sense across all its VerbTypes; the page splits a verb's transitive and
+  // intransitive uses into separate senses (2026-11-30), so those are counted on their own.
+  const perBase = new Map();
+  for (const s of model.senses) perBase.set(baseSenseId(s.id), (perBase.get(baseSenseId(s.id)) || 0) + 1);
+  let split = 0;
   for (const s of model.senses) {
-    const p = py[s.id];
+    const p = py[baseSenseId(s.id)];
     if (!p) { missing++; continue; }
+    if (perBase.get(baseSenseId(s.id)) > 1) { split++; continue; }
     const ok = p[0] === s.score && JSON.stringify(p[1]) === JSON.stringify(s.why) && p[2] === s.gloss_pos;
     if (ok) same++;
     else {
@@ -59,8 +66,10 @@ if (rankPy) {
       if (shown.length < 8) shown.push({ id: s.id, py: p, js: [s.score, s.why, s.gloss_pos] });
     }
   }
-  const extra = Object.keys(py).length - (same + diff);
-  console.log(`ranking parity: ${same} identical, ${diff} differ, ${missing} missing in Python, ${extra} only in Python`);
+  const splitBases = [...perBase.values()].filter(n => n > 1).length;
+  const extra = Object.keys(py).length - (same + diff + splitBases);
+  console.log(`ranking parity: ${same} identical, ${diff} differ, ${missing} missing in Python, ${extra} only in Python; `
+    + `${split} verb senses split by VerbType (from ${splitBases} Python senses, not compared)`);
   for (const d of shown) console.log("  differs:", JSON.stringify(d));
   if (diff || missing || extra) failures++;
 }
@@ -74,11 +83,16 @@ const pick = new Set();
 for (let i = 0; i < 40; i++) pick.add(model.senses[(i * 1103) % model.senses.length]);
 const multi = model.senses.find(s => s.rows.length > 2);
 if (multi) pick.add(multi);
-const spaced = spacedRow && model.byId.get(senseIdOf(spacedRow[0], spacedRow[senseCol]));
+const spaced = spacedRow && model.byId.get(senseIdOf(spacedRow[0], spacedRow[senseCol], spacedRow[model.col.VerbType]));
+// an ambitransitive verb's two senses, scored differently: each score must land only on its VerbType's rows
+const ambi = [...new Set(model.senses.filter(s => s.vt).map(s => baseSenseId(s.id)))]
+  .map(b => model.senses.filter(s => baseSenseId(s.id) === b)).find(g => g.length > 1 && g.every(s => s.pos === "verb" && s.vt));
 if (spaced) pick.add(spaced);
 const scores = new Map();
 let n = 0;
 for (const s of pick) scores.set(s.id, (n++ % 5) + 1);
+if (ambi) { scores.set(ambi[0].id, 5); scores.set(ambi[1].id, 1); }
+console.log(`ambitransitive pair: ${ambi ? ambi.map(s => `${s.word} (${s.vt})`).join(" / ") + " scored 5 / 1" : "none found"}`);
 
 const expected = { scores: Object.fromEntries(scores), multi: multi?.id, owner: ownerData.vetter, runs: {} };
 for (const [file, name] of [["existing.xlsx", "Gunter"], ["new.xlsx", "Tester"]]) {

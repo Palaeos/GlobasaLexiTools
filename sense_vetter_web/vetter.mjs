@@ -5,7 +5,7 @@
 import {
   readSheet, writeSheet, ownerMap, OWNER, ACCEPT_MEAN, REJECT_MEAN,
 } from "./sheet.mjs";
-import { judgedKey, text } from "./rank.mjs";
+import { judgedKey, text, baseSenseId, posGroup } from "./rank.mjs";
 import { buildSenses } from "./model.mjs";
 
 const $ = id => document.getElementById(id);
@@ -208,7 +208,16 @@ async function startVetting() {
   S.name = name;
   try { localStorage.setItem("vetterName", name); } catch (e) {}
   const saved = await idbGet(sessionKey());
-  S.session = new Map(saved?.scores || []);
+  S.session = new Map();
+  // Scores autosaved before verbs were split by VerbType (2026-11-30) carry the old id
+  // (word + label): they go to every sense that id now covers.
+  let migrated = 0;
+  for (const [id, v] of saved?.scores || []) {
+    if (S.byId.has(id)) { S.session.set(id, v); continue; }
+    const split = S.senses.filter(o => baseSenseId(o.id) === id);
+    for (const o of split) S.session.set(o.id, v);
+    if (split.length) migrated++;
+  }
   S.undo = saved?.undo || [];
   S.dirty = saved?.dirty || 0;
   if (!S.vetters.includes(name)) S.vetters.push(name);
@@ -219,7 +228,8 @@ async function startVetting() {
   const notes = [];
   if (S.ownerInfo) notes.push(`${esc(S.ownerInfo.vetter)} scores as of ${esc(S.ownerInfo.as_of)}`
     + (S.ownerFilled ? ` (${S.ownerFilled} rows updated from the repository${S.ownerColumnMissing ? `; the ${OWNER} column is added on download` : ""})` : ""));
-  if (saved?.scores?.length) notes.push(`${saved.scores.length} scores restored from this browser`);
+  if (saved?.scores?.length) notes.push(`${saved.scores.length} scores restored from this browser`
+    + (migrated ? ` (${migrated} applied to both transitive and intransitive senses; fallback: saved before the split)` : ""));
   notes.push(...fallbacks.map(f => `<span class="fallback">${esc(f)}</span>`));
   status(notes.join(" · "));
   reload();
@@ -281,15 +291,14 @@ function priority(s, chosen) {
   return best;
 }
 
-function wordMarked(s) {
-  return S.byWord.get(s.word.toLowerCase()).some(o => o.gloss_pos === s.gloss_pos && mineOf(o) != null);
-}
-
 function listed(s) {
   const scope = $("scope").value, q = $("q").value.trim().toLowerCase(), tag = $("tag").value;
   if (q && s.word.toLowerCase() !== q) return false;
   if (tag && !wordTagList(s.word).includes(tag)) return false;
-  if (scope === "unmarked" && wordMarked(s)) return false;
+  // per sense only: which words and parts of speech are listed never depends on what this
+  // vetter has already scored for them (user, 2026-11-30)
+  if (scope === "unscored" && mineOf(s) != null) return false;
+  if ($("hidedone").checked && posDone(s)) return false;
   if (scope === "unsure") {
     const mine = mineOf(s);
     if (!(mine === 3 || (mine == null && decision(s) === ""))) return false;
@@ -297,7 +306,15 @@ function listed(s) {
   return true;
 }
 const wordTagList = word => text((S.glosses[word.toLowerCase()] || {}).Tags).split(",").map(t => t.trim()).filter(Boolean);
-const isHidden = k => k !== S.pinned && $("hide").checked && mineOf(S.view[k]) != null;
+// Option: once this vetter scored a sense 4 or 5 for a word + part of speech (a verb's
+// VerbType counting as its own part of speech), hide that group's other unscored candidates.
+function posDone(s) {
+  if (mineOf(s) != null) return false;
+  const g = posGroup(s);
+  return S.byWord.get(s.word.toLowerCase()).some(o => o !== s && posGroup(o) === g && mineOf(o) >= 4);
+}
+const isHidden = k => k !== S.pinned && (($("hide").checked && mineOf(S.view[k]) != null)
+  || ($("hidedone").checked && posDone(S.view[k])));
 
 function reload() {
   const chosen = prioritised();
@@ -365,7 +382,7 @@ function cardHtml(s, k) {
   const others = S.byWord.get(s.word.toLowerCase()).length - 1;
   return `<div class="card ${verdict(s)}${isHidden(k) ? " off" : ""}" id="c${k}" data-i="${k}">
     <div>
-      <div><span class="word">${esc(s.word)}</span><span class="pos">${esc(s.pos)} · "${esc(s.eng)}"</span></div>
+      <div><span class="word">${esc(s.word)}</span><span class="pos">${esc(s.pos)}${s.vt ? ` (${esc(s.vt)})` : ""} · "${esc(s.eng)}"</span></div>
       <div class="sense">${esc(s.label)}</div>
       ${s.definition && s.definition.toLowerCase() !== s.label.toLowerCase() ? `<div class="def">${esc(s.definition.slice(0, 260))}</div>` : ""}
       ${s.examples.map(e => `<div class="wex small">e.g. ${esc(e.slice(0, 200))}</div>`).join("")}
@@ -484,11 +501,22 @@ function refreshCard(k) {
   el.querySelector(".scores").innerHTML = scoresHtml(s);
 }
 
+// the other cards of a word + part of speech, whose "Hide rest once one fits" state may change
+function refreshGroup(s) {
+  if (!$("hidedone").checked) return;
+  const g = posGroup(s), w = s.word.toLowerCase();
+  for (let k = 0; k < S.rendered; k++) {
+    const o = S.view[k];
+    if (o !== s && o.word.toLowerCase() === w && posGroup(o) === g) refreshCard(k);
+  }
+}
+
 function decide(k, act) {
   const s = S.view[k];
   if (!s || isHidden(k)) return;
   setScore(s, act === "clear" ? null : Number(act));
   refreshCard(k);
+  refreshGroup(s);
   showTally();
   if (k === S.focus) setFocus(act === "clear" ? k : k + 1);
 }
@@ -510,6 +538,7 @@ function undo() {
   } else {
     status(`Undone: ${esc(S.byId.get(id).word)} · ${esc(S.byId.get(id).label)} (not in this view)`);
   }
+  refreshGroup(S.byId.get(id));
   showTally();
 }
 
@@ -519,7 +548,7 @@ function peekRow(s) {
   const mine = mineOf(s), m = meanOf(allScores(s)), v = verdict(s);
   const definition = s.definition && s.definition.toLowerCase() !== s.label.toLowerCase() ? s.definition.slice(0, 220) : "";
   return `<div class="peek-row ${v}" id="p-${esc(cssId(s.id))}">
-    <b>${esc(s.label)}</b><span class="pos">${esc(s.pos)} · "${esc(s.eng)}"</span>
+    <b>${esc(s.label)}</b><span class="pos">${esc(s.pos)}${s.vt ? ` (${esc(s.vt)})` : ""} · "${esc(s.eng)}"</span>
     ${v ? `<span class="peek-mark">${MARK_NAMES[v] || ""}${mine != null ? ` (${mine})` : ""}${m != null && m !== mine ? ` · mean ${m}` : ""}</span>` : ""}
     ${definition ? `<div class="def">${esc(definition)}</div>` : ""}
     <div class="chips">${s.why.map(w => `<span class="chip ${w[0]}">${esc(w[1])}</span>`).join("")}</div>
@@ -556,7 +585,7 @@ function togglePeek(k) {
   if (closePeekAndMove() || !s) return;
   const group = S.byWord.get(s.word.toLowerCase()).filter(o => o !== s);
   if (!group.length) return;
-  group.sort((a, b) => (a.gloss_pos < b.gloss_pos ? -1 : a.gloss_pos > b.gloss_pos ? 1 : 0)
+  group.sort((a, b) => (posGroup(a) < posGroup(b) ? -1 : posGroup(a) > posGroup(b) ? 1 : 0)
     || cmp(judgedKey(allScores(a)), judgedKey(allScores(b))) || (b.score - a.score) || (a.first - b.first));
   document.getElementById(`c${k}`)?.insertAdjacentHTML("beforeend", `<div id="peek">${group.map(peekRow).join("")}</div>`);
 }
@@ -571,6 +600,7 @@ function decideFromPeek(id, act) {
   const k = S.view.indexOf(s);
   if (k >= 0) refreshCard(k);
   refreshCard(S.focus);
+  refreshGroup(s);
   showTally();
 }
 
@@ -622,6 +652,8 @@ $("nextWord").addEventListener("click", e => { e.currentTarget.blur(); jumpWord(
 for (const box of [$("scope"), $("tag")]) box.addEventListener("change", () => { box.blur(); reload(); });
 $("q").addEventListener("change", reload);
 $("hide").addEventListener("change", reload);
+$("hidedone").addEventListener("change", () => { try { localStorage.setItem("hideDone", $("hidedone").checked ? "1" : ""); } catch (e) {} reload(); });
+try { $("hidedone").checked = localStorage.getItem("hideDone") === "1"; } catch (e) {}
 $("priolist").addEventListener("change", reload);
 
 document.addEventListener("click", e => {

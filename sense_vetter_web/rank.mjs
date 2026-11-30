@@ -102,7 +102,9 @@ export function compareTranslations(row, col, entry) {
 }
 
 // rows: arrays shaped like sense_rows.HEADER (col = {name: index}); glosses: {word: word-list row}.
-// Returns Map(id -> sense) in first-seen order; id = word.toLowerCase() + "\u0000" + label.
+// Returns Map(id -> sense) in first-seen order; id = word.toLowerCase() + "\u0000" + label, plus
+// "\u0000" + VerbType for verbs: transitive and intransitive uses of an ambitransitive verb are
+// different senses (user, 2026-11-30).
 export function sensesFromRows(rows, col, glosses, senseCol) {
   const senses = new Map();
   const perGloss = new Map();
@@ -112,14 +114,15 @@ export function sensesFromRows(rows, col, glosses, senseCol) {
     const word = text(row[col.Glb]), label = text(row[senseCol]);
     if (!word || !label) continue;
     const lower = word.toLowerCase();
-    const id = senseId(word, label);
+    const vt = text(row[col.VerbType]);
+    const id = senseId(word, label, vt);
     const eng = text(row[col.Eng]), pos = text(row[col["Prt of Sp"]]);
     const gk = `${lower}\u0000${eng}\u0000${pos}`;
     perGloss.set(gk, (perGloss.get(gk) || 0) + 1);
     let sense = senses.get(id);
     if (!sense) {
       sense = {
-        id, word, label, eng, pos, first: n,
+        id, word, label, eng, pos, vt, first: n,
         definition: text(row[col.Definition]), example: text(row[col.Example]),
         clarification: text(row[col.Clarification]),
         keys: [], tier: "", app: "", glosses: 0, engs: new Set(),
@@ -132,7 +135,6 @@ export function sensesFromRows(rows, col, glosses, senseCol) {
     sense.rows.push(n);
     if (!sourcesOf.has(lower)) sourcesOf.set(lower, sourceWords(glosses[lower] || {}));
     for (const h of etymologyHits(row, col, sourcesOf.get(lower))) sense.etymology.add(h);
-    const vt = text(row[col.VerbType]);
     if (!sense.keys.some(k => k[0] === eng && k[1] === pos && k[2] === vt)) sense.keys.push([eng, pos, vt]);
     sense.glosses += 1;
     sense.engs.add(eng.toLowerCase());
@@ -142,7 +144,12 @@ export function sensesFromRows(rows, col, glosses, senseCol) {
   return senses;
 }
 
-export const senseId = (word, label) => `${text(word).toLowerCase()}\u0000${text(label)}`;
+export const senseId = (word, label, vt = "") =>
+  `${text(word).toLowerCase()}\u0000${text(label)}` + (text(vt) ? `\u0000${text(vt)}` : "");
+// the id without the VerbType (sense_ranking.py's sense, and ids autosaved before 2026-11-30)
+export const baseSenseId = id => id.split("\u0000").slice(0, 2).join("\u0000");
+// word + part of speech group: a verb's VerbType makes its own group
+export const posGroup = s => s.gloss_pos + (s.vt ? ` (${s.vt})` : "");
 
 export function scoreRow(sense) {
   const label = sense.label.toLowerCase();
@@ -289,13 +296,20 @@ export function scoreAgainstSiblings(word, group, plain, glossTerms, typical, gl
       if (fit) sense.fits.set(tag, fit);
     }
   }
+  // count per Wiktionary sense: a verb sense split by VerbType is still one sibling
+  const saidPer = new Map();
+  for (const s of group) {
+    const b = baseSenseId(s.id);
+    if (!saidPer.has(b)) saidPer.set(b, new Set());
+    for (const t of s.also_says) saidPer.get(b).add(t);
+  }
   const saidBy = new Map();
-  for (const s of group) for (const t of s.also_says) saidBy.set(t, (saidBy.get(t) || 0) + 1);
+  for (const set of saidPer.values()) for (const t of set) saidBy.set(t, (saidBy.get(t) || 0) + 1);
   const anySource = group.some(s => s.etymology.size);
   const anyNote = group.some(s => s.note_found.length);
   const anyTaxon = group.some(s => s.taxa.size);
   const anyFit = group.some(s => s.fits.size);
-  const limit = Math.max(1, Math.floor(group.length / 3));
+  const limit = Math.max(1, Math.floor(saidPer.size / 3));
   for (const sense of group) {
     const distinct = sense.also_says.filter(t => saidBy.get(t) <= limit);
     if (distinct.length) { sense.score += 2; sense.why.push(["good", `also says "${distinct[0]}"`]); }

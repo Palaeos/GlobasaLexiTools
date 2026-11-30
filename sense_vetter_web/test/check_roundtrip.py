@@ -33,8 +33,10 @@ def fail(msg):
     print("  FAIL", msg)
 
 
-def sense_id(glb, sense):
-    return f"{str(glb).strip().lower()}\0{str(sense).strip()}"
+def sense_id(glb, sense, vt=""):
+    # verbs: VerbType is part of the sense (transitive / intransitive uses are separate senses)
+    vt = str(vt or "").strip()
+    return f"{str(glb).strip().lower()}\0{str(sense).strip()}" + (f"\0{vt}" if vt else "")
 
 
 def key_of(row, col, sense_col):
@@ -119,7 +121,7 @@ for file, run in expected["runs"].items():
     written = wrong = 0
     for n, r in enumerate(rows):
         k = key_of(r, col, sense_col)
-        sid = sense_id(k[0], k[4]) if k[0].strip() and k[4].strip() else None
+        sid = sense_id(k[0], k[4], k[3]) if k[0].strip() and k[4].strip() else None
         want = expected["scores"].get(sid) if sid in expected["scores"] else (
             orig_rows[n][orig_mine] if orig_mine is not None and orig_mine < len(orig_rows[n]) else "")
         got = r[mine] if mine < len(r) else ""
@@ -135,14 +137,14 @@ for file, run in expected["runs"].items():
     notes = []
     records = {key: scores for _, key, _, _, scores, _ in vetted_senses._sheet_records(header, rows, "en", notes)}
     read_back = sum(1 for key, scores in records.items()
-                    if sense_id(key[0], key[4]) in expected["scores"]
-                    and scores.get(name) == expected["scores"][sense_id(key[0], key[4])])
-    scored_keys = sum(1 for key in records if sense_id(key[0], key[4]) in expected["scores"])
+                    if sense_id(key[0], key[4], key[3]) in expected["scores"]
+                    and scores.get(name) == expected["scores"][sense_id(key[0], key[4], key[3])])
+    scored_keys = sum(1 for key in records if sense_id(key[0], key[4], key[3]) in expected["scores"])
     print(f"  _sheet_records: {read_back} of {scored_keys} scored keys read back under {name}; "
           f"notes {len(notes)} (the copy itself: {len(orig_notes)})")
     if read_back != scored_keys or notes != orig_notes:
         fail(f"{file}: _sheet_records read back {read_back}/{scored_keys} (notes {notes[:3]})")
-    if expected.get("spaced") and not any(sense_id(k[0], k[4]) == expected["spaced"] and k[0] != k[0].rstrip()
+    if expected.get("spaced") and not any(sense_id(k[0], k[4], k[3]) == expected["spaced"] and k[0] != k[0].rstrip()
                                           for k in records if records[k].get(name) is not None):
         fail(f"{file}: the trailing-space sense {expected['spaced']!r} was not scored under its exact key")
     # 3. the owner's column: owner_scores.json matching and push_owner_scores
