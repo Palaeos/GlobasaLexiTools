@@ -16,7 +16,10 @@ import os
 import re
 import unicodedata
 
-import lmdb
+try:
+    import lmdb
+except ImportError:      # Pyodide (web Word Selector): reads go through shard_store instead
+    lmdb = None
 import msgpack
 
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "WiktionaryLMDB_concepts")
@@ -36,6 +39,21 @@ def unpack(b):
 
 def key(a, b):
     return f"{a}\x00{b}".encode("utf-8")
+
+
+def open_index():
+    """The concept index on the selected backend (word_selection/backend.py)."""
+    from . import backend
+    if backend.use_shards():
+        from .shard_store import ShardConceptIndex
+        return ShardConceptIndex()
+    return ConceptIndex()
+
+
+def available():
+    """Is the concept index there (LMDB built, or shards selected)?"""
+    from . import backend
+    return backend.use_shards() or os.path.isdir(DIR)
 
 
 class ConceptIndex:
@@ -81,6 +99,21 @@ class ConceptIndex:
 
     def qid(self, q):
         return self._get("qid", q.encode("utf-8")) or []
+
+    def reverse_words(self, code):
+        """Every word of a translation code (e.g. 'cmn') that some English table lists,
+        in key order (the reverse index's keys under that code)."""
+        prefix = f"{code}\x00".encode("utf-8")
+        out = []
+        with self.env.begin() as txn:
+            cur = txn.cursor(db=self.dbs["reverse"])
+            if cur.set_range(prefix):
+                for k, _ in cur:
+                    k = bytes(k)
+                    if not k.startswith(prefix):
+                        break
+                    out.append(k[len(prefix):].decode("utf-8"))
+        return out
 
     def tables_listing(self, lang, word):
         """Translation tables (English headword, pos, sense) that list this word.

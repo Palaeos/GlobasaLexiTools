@@ -4,7 +4,10 @@ Replaces the prefix-partitioned pickle files in WiktionaryPickled/ with a single
 LMDB environment providing per-key memory-mapped access.
 """
 
-import lmdb
+try:
+    import lmdb
+except ImportError:      # Pyodide (web Word Selector): word_selection/shard_store.py serves the reads
+    lmdb = None
 import msgpack
 from typing import NamedTuple
 
@@ -165,6 +168,21 @@ class WiktionaryDB:
             if val is None:
                 return None
             return deserialize_senses(val)
+
+    def keys(self, word, table="translations"):
+        """PoS under which `word` has a key in a table ("translations" or "senses"), in key order."""
+        db = self.db_translations if table == "translations" else self.db_senses
+        prefix = f"{word}\x00".encode("utf-8")
+        out = []
+        with self.env.begin(db=db, buffers=True) as txn:
+            cur = txn.cursor()
+            if cur.set_range(prefix):
+                for k, _ in cur:
+                    k = bytes(k)
+                    if not k.startswith(prefix):
+                        break
+                    out.append(k[len(prefix):].decode("utf-8"))
+        return out
 
     def get_spanish_pos(self, word):
         """Lookup Spanish PoS tags for a word. Returns set or None."""

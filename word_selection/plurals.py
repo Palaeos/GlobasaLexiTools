@@ -43,6 +43,10 @@ def build(dump=None, out=OUT):
 
 @lru_cache(maxsize=1)
 def _index():
+    from . import backend
+    if backend.use_shards():
+        from .shard_store import ShardDict
+        return ShardDict("kv/plurals")
     try:
         with open(OUT, encoding="utf-8") as f:
             return json.load(f)

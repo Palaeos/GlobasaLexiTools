@@ -275,10 +275,7 @@ def words_spelled(spelling, lang):
         if not found and lang == "ja":
             db = other_wiki("ja")
             if db is not None:
-                with db.env.begin(db=db.db_senses) as txn:
-                    cur = txn.cursor()
-                    p = (w + "\x00").encode("utf-8")
-                    found = cur.set_range(p) and bytes(cur.key()).startswith(p)
+                found = bool(db.keys(w, "senses"))
         if found:
             out.append(w)
     return out

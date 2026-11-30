@@ -17,12 +17,14 @@ de/fr), rebuilt only when the LMDB is newer; a search is a memory-mapped byte
 search of that file, well under a second, holding nothing in RAM.
 """
 
+import contextlib
 import mmap
 import os
 import re
 import threading
 import time
 
+from . import backend
 from .languages import BY_CODE, WIKT_TO_CODE
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,12 +39,18 @@ STATUS = {}                              # edition -> "ready" | "building" | "mi
 _GENUS_TAIL = ("の一種", "の一つ", "の総称", "の名", "の類", "之一", "的一種", "的一种", "的總稱", "的总称")
 _ARTICLE = re.compile(r"^(?:(?:ein|eine|einer|der|die|das|un|une|le|la|les|l'|des|un|una|el|la|los|las)\s+)?", re.I)
 _TRAIL = re.compile(r"[\s。．.、，,；;：:！!）)」』]+$")
+# the web Word Selector ships the ja/zh gloss tables only (de/fr: 300 / 220 MB)
+WEB_EDITIONS = ("ja", "zh")
+WEB_NOTE = "ja/zh only (fallback: the de/fr gloss tables, 300 and 220 MB, are not shipped to the browser)"
 
 
 def editions():
     """Built native editions (edition -> source-language code); never en."""
     from .contrasts import EDITIONS, available
-    return {e: EDITIONS[e] for e in available()}
+    eds = available()
+    if backend.use_shards():
+        eds = [e for e in eds if e in WEB_EDITIONS]
+    return {e: EDITIONS[e] for e in eds}
 
 
 def lang_edition(lang):
@@ -64,6 +72,8 @@ def _cache_path(ed):
 
 
 def _stale(ed):
+    if backend.use_shards():         # shipped ready-made (files/glosses_<ed>.tsv.gz)
+        return False
     p, src = _cache_path(ed), os.path.join(_lmdb_path(ed), "data.mdb")
     return not os.path.exists(p) or (os.path.exists(src) and os.path.getmtime(src) > os.path.getmtime(p))
 
@@ -94,7 +104,7 @@ def ensure(ed):
         if _stale(ed):
             STATUS[ed] = "building"
             build(ed)
-        if os.path.exists(_cache_path(ed)):
+        if backend.use_shards() or os.path.exists(_cache_path(ed)):
             STATUS[ed] = "ready"
     return STATUS.get(ed) == "ready"
 
@@ -104,7 +114,9 @@ def warm():
     eds = list(editions())
     for ed in eds:
         STATUS.setdefault(ed, "ready" if not _stale(ed) else "pending")
-    for ed in sorted(eds, key=lambda e: os.path.getsize(os.path.join(_lmdb_path(e), "data.mdb"))):
+    size = (lambda e: 0) if backend.use_shards() else (
+        lambda e: os.path.getsize(os.path.join(_lmdb_path(e), "data.mdb")))
+    for ed in sorted(eds, key=size):
         try:
             ensure(ed)
         except Exception as e:      # one broken edition must not stop the others
@@ -171,11 +183,11 @@ def search(ed, term):
     A plain mmap find (C speed) per form; boundaries checked on bytes before decoding."""
     if not ensure(ed):
         return []
-    path, hits, seen = _cache_path(ed), [], set()
-    if os.path.getsize(path) == 0:
-        return []
+    hits, seen = [], set()
     cjk = ed in HEAD_FINAL
-    with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+    with _glosses(ed) as m:
+        if not len(m):
+            return []
         for v in _variants(term, editions().get(ed, ed)):
             forms = [(v, False)]
             if ed == "de" and v[:1].isupper():
@@ -208,19 +220,24 @@ def search(ed, term):
     return hits
 
 
-def _keys(db, word, dbi=None):
+@contextlib.contextmanager
+def _glosses(ed):
+    """The gloss table as a byte buffer: memory-mapped natively; in the browser the
+    shipped file, decompressed once (Pyodide has no mmap of fetched files)."""
+    if backend.use_shards():
+        yield backend.file_bytes(f"glosses_{ed}.tsv") or b""
+        return
+    path = _cache_path(ed)
+    if os.path.getsize(path) == 0:
+        yield b""
+        return
+    with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+        yield m
+
+
+def _keys(db, word, table="translations"):
     """(word, pos) keys of a headword in an edition's translations (default) or senses table."""
-    from wiktionary_db import decode_key
-    pre, out = f"{word}\x00".encode(), []
-    with db.env.begin(db=db.db_translations if dbi is None else dbi, buffers=True) as txn:
-        cur = txn.cursor()
-        if cur.set_range(pre):
-            for k, _ in cur:
-                k = bytes(k)
-                if not k.startswith(pre):
-                    break
-                out.append(decode_key(k))
-    return out
+    return [(word, pos) for pos in db.keys(word, table)]
 
 
 def tables(ed, word, pos=None):
@@ -301,7 +318,7 @@ def own_entries(ed, lang, term):
     if db is None:
         return []
     rows = []
-    for w, pos in _keys(db, term, db.db_senses):
+    for w, pos in _keys(db, term, "senses"):
         glosses = [" ; ".join(x.glosses or x.raw_glosses) for x in (db.get_senses(w, pos) or [])]
         rows.append({"word": w, "pos": pos, "sense_no": 0, "gloss": " | ".join(g for g in glosses if g)[:300],
                      "genus": False, "matched": term, "edition": ed, "lang": lang, "terms": [term],

@@ -52,6 +52,10 @@ def build(ed, dump=None):
 
 @lru_cache(maxsize=4)
 def _index(ed):
+    from . import backend
+    if backend.use_shards():
+        from .shard_store import ShardDict
+        return ShardDict(f"kv/pronunciation_{ed}")
     try:
         with open(_path(ed), encoding="utf-8") as f:
             return json.load(f)

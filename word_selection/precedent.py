@@ -171,7 +171,11 @@ def _learn(group):
     learning aligns every root's members (~3 s per group), which every server start
     used to repeat."""
     import pickle
-    path = os.path.join(_CACHE, f"precedent_{group}.pickle")
+    from . import backend
+    if backend.use_shards():        # learned natively by web_selector/build_shards.py (web profile)
+        return backend.file_json(f"precedent_{group}.json", tagged=True)
+    # the web profile (no KaamelDict / Camel Morph) learns its own models
+    path = os.path.join(_CACHE, f"precedent_{'web_' if backend.WEB_PROFILE else ''}{group}.pickle")
     fp = _fingerprint()
     try:
         with open(path, "rb") as f:
@@ -468,6 +472,14 @@ def _coda_outcome(coda, root):
 
 @lru_cache(maxsize=1)
 def coda_stats():
+    """{coda: ...} (see coda_stats_now); in the browser the shipped table (it walks every root)."""
+    from . import backend
+    if backend.use_shards():
+        return backend.file_json("coda_stats.json", tagged=True)
+    return coda_stats_now()
+
+
+def coda_stats_now():
     """{coda: (Counter(suffix), {suffix: [example roots]}, roots)} from Sino-xenic
     roots whose final Middle Chinese consonant two Sinosphere members show on the
     surface (ja -tsu, ko -l, vi -t ...; Mandarin's lost stop and the reading itself

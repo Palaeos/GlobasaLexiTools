@@ -5,16 +5,20 @@ import os
 import re
 from functools import lru_cache
 
-from ..concept_index import ConceptIndex, match_sense
+from .. import backend
+from ..concept_index import match_sense, open_index
 from ..languages import BY_CODE, CODES, DUMP_TO_CODE, WIKT_TO_CODE
 
 META = {"name": "wiktionary", "license": "CC BY-SA", "langs": CODES, "reliability": "high"}
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-try:
-    from wiktionary_constants import DIALECT_TAGS as _DT
-except Exception:      # config xlsx missing: fall back to the local list only
-    _DT = frozenset()
+if backend.use_shards():   # the browser has no openpyxl/config xlsx: the tags as shipped
+    _DT = frozenset(backend.file_json("dialect_tags.json") or ())
+else:
+    try:
+        from wiktionary_constants import DIALECT_TAGS as _DT
+    except Exception:      # config xlsx missing: fall back to the local list only
+        _DT = frozenset()
 NON_STANDARD = set(_DT) | {
     "Cantonese", "Hakka", "Wu", "Min-Nan", "Min-Dong", "Min-Bei", "Teochew", "Gan", "Xiang", "Jin",
     "Taishanese", "Puxian-Min", "Sichuanese", "Hokkien", "Dungan", "Classical-Chinese", "Literary-Chinese",
@@ -24,11 +28,16 @@ NON_STANDARD = set(_DT) | {
 
 @lru_cache(maxsize=1)
 def index():
-    return ConceptIndex()
+    return open_index()
 
 
 @lru_cache(maxsize=8)      # en is separate; de fr ja zh built, es ru ko may follow
 def other_wiki(lang):
+    if backend.use_shards():
+        if lang not in backend.editions():
+            return None
+        from ..shard_store import ShardWiktionaryDB
+        return ShardWiktionaryDB(lang)
     path = os.path.join(ROOT, f"WiktionaryLMDB_{lang}")
     if not os.path.isdir(path):
         return None

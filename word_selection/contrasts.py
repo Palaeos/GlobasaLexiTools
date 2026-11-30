@@ -82,18 +82,8 @@ def foreign_senses(edition, word):
     db = edition_db(edition)
     if db is None:
         return []
-    prefix = f"{word}\x00".encode("utf-8")
     out = []
-    with db.env.begin(db=db.db_translations) as txn:
-        cur = txn.cursor()
-        if not cur.set_range(prefix):
-            return []
-        keys = []
-        for k, _ in cur:
-            if not bytes(k).startswith(prefix):
-                break
-            keys.append(bytes(k).decode("utf-8").split("\x00", 1)[1])
-    for pos in keys:
+    for pos in db.keys(word):
         for sense, langs in (db.get_translations(word, pos) or {}).items():
             trans = {}
             for code, ts in langs.items():
@@ -451,18 +441,7 @@ def _listed_words(lang):
     (the reverse index's keys)."""
     from .sources.wiktionary import index
     ix = index()
-    out = []
-    with ix.env.begin() as txn:
-        for code in BY_CODE[lang]["wikt"]:
-            prefix = f"{code}\x00".encode("utf-8")
-            cur = txn.cursor(db=ix.dbs["reverse"])
-            if not cur.set_range(prefix):
-                continue
-            for k, _ in cur:
-                k = bytes(k)
-                if not k.startswith(prefix):
-                    break
-                out.append(k[len(prefix):].decode("utf-8"))
+    out = [w for code in BY_CODE[lang]["wikt"] for w in ix.reverse_words(code)]
     return tuple(dict.fromkeys(out))
 
 
