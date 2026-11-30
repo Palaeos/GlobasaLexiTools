@@ -21,7 +21,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PINS = os.path.join(HERE, "shards.json")
 CARD = os.path.join(HERE, "dataset_card.md")
 SHARDS = os.environ.get("WS_SHARDS", "/media/paleos/Warehouse2/Language/Claude/word_selector_shards")
-SKIP = set()
 
 with open(PINS, encoding="utf-8") as f:
     pins = json.load(f)
@@ -32,7 +31,7 @@ with open(os.path.join(SHARDS, "manifest.json"), encoding="utf-8") as f:
 files = total = 0
 for base, dirs, names in os.walk(SHARDS):
     for n in names:
-        if n not in SKIP and not n.endswith(".tmp"):
+        if not n.endswith(".tmp"):
             files += 1
             total += os.path.getsize(os.path.join(base, n))
 print(f"{SHARDS} -> https://huggingface.co/datasets/{repo}")
