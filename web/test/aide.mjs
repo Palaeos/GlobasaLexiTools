@@ -225,7 +225,13 @@ for (const mode of MODES) {
   check(forced.output === plain.output, "un forced on 'the': must not be inserted");
   // the -> hin/den, only when chosen; default leaves it out
   const th = plain.interactions.find((x) => x.type === "suppressed_article");
-  check(th && JSON.stringify(th.options) === '["hin","den"]', "the: hin/den offered");
+  check(th && JSON.stringify(th.options) === '["hin","den","hin un","den un"]', "the + singular noun: hin/den/hin un/den un offered");
+  const thPl = (await translateWithChoices(t, "eng-qgb", "I see the dogs.")).interactions.find((x) => x.type === "suppressed_article");
+  check(thPl && JSON.stringify(thPl.options) === '["hin","den"]', "the + plural noun: only hin/den");
+  const hinUn = await translateWithChoices(t, "eng-qgb", "I see the big dog.", "", { articles: { [th.biltrans_idx]: "hin un" } });
+  const denUn = await translateWithChoices(t, "eng-qgb", "I see the big dog.", "", { articles: { [th.biltrans_idx]: "den un" } });
+  console.log(`  hin un: ${hinUn.output} | den un: ${denUn.output}`);
+  check(/\bhin un day bwaw\b/i.test(hinUn.output) && /\bden un day bwaw\b/i.test(denUn.output), "the -> 'hin un / den un day bwaw' expected");
   check(!/\b(hin|den)\b/.test(plain.output), "the: nothing added by default");
   const hin = await translateWithChoices(t, "eng-qgb", "I see the big dog.", "", { articles: { [th.biltrans_idx]: "hin" } });
   const den = await translateWithChoices(t, "eng-qgb", "I see the big dog.", "", { articles: { [th.biltrans_idx]: "den" } });

@@ -10,7 +10,7 @@
 //
 // Choices (all keyed by the unit's index in the bidix output, as in Word Viewer.py):
 //   overrides {idx: lemma}        keep only that translation (biprefs CG and lrx cannot undo it)
-//   articles  {idx: "un"|"hin"|"den"|"a"|"the"|""}
+//   articles  {idx: "un"|"hin"|"den"|"hin un"|"den un"|"a"|"the"|""}
 //       eng->qgb: "un" on a/an, "hin"/"den" on the -> put before its noun phrase (never by default)
 //       qgb->eng: "the"/"a" inserted before a Globasa noun
 //   tenses    {idx: "nun"}        eng->qgb: "nun" before that present-tense verb
@@ -49,7 +49,9 @@ const OWN_PREVERB_LEMMAS = new Set(["will", "shall"]);
 const VBPR_RE = /\^u(<vbpr>(?:<[^>]+>)*)\$( ?)/g;
 const UN_UNIT = "un<num>";                 // generates "un" (Globasa has no un<det>)
 // what a dropped English article may be kept as, and the generator unit for each
-const ARTICLE_KEEP_UNITS = { un: UN_UNIT, hin: "hin<det>", den: "den<det>" };
+// (in reading order: a demonstrative comes before un)
+const ARTICLE_KEEP_UNITS = { un: [UN_UNIT], hin: ["hin<det>"], den: ["den<det>"],
+  "hin un": ["hin<det>", UN_UNIT], "den un": ["den<det>", UN_UNIT] };
 const NUN_UNIT = "u<vbpr><pres>";          // generates "nun"
 const ARTICLE_UNITS = { the: "the<det><def><sp>/the<det><def><sp>", a: "a<det><ind><sg>/a<det><ind><sg>" };
 
@@ -266,7 +268,8 @@ function lexicalVerb(tokens, i) {
 //   a/an (<det><ind><sg>) before a singular noun -> "un" (justified by number marking;
 //     not before plural or uncounted nouns)
 //   the (<det><def>) -> "hin" or "den", for the places a demonstrative is wanted
-//     (Vanege's stories; user request 2026-11-30)
+//     (Vanege's stories; user request 2026-11-30); before a singular noun also
+//     "hin un" / "den un", keeping the number too
 // Returns {noun, options} or null.
 export function articleChoice(tokens, i) {
   const tok = tokens[i];
@@ -275,7 +278,9 @@ export function articleChoice(tokens, i) {
   if (noun < 0) return null;
   if (tok.source_tags.includes("<ind>") && tok.source_tags.includes("<sg>"))
     return tokens[noun].source_tags.includes("<sg>") ? { noun, options: ["un"] } : null;
-  if (tok.source_tags.includes("<def>")) return { noun, options: ["hin", "den"] };
+  // a definite singular noun may also keep its number: hin un / den un (user, 2026-11-30)
+  if (tok.source_tags.includes("<def>"))
+    return { noun, options: tokens[noun].source_tags.includes("<sg>") ? ["hin", "den", "hin un", "den un"] : ["hin", "den"] };
   return null;
 }
 
@@ -312,7 +317,8 @@ export function insertMarkers(stream, tokens, choices, mode, emitted = new Set()
     if (p < 0) { notes.push(`${want} for "${tok.source_lemma}": (fallback: noun not found after transfer; not inserted)`); return; }
     // in front of the adjectives before the noun: un day myaw
     for (let q = prevUnit(segs, p); q >= 0 && /^[^<]+<adj>/.test(segs[q].u); q = prevUnit(segs, q)) p = q;
-    inserts.push([p, ARTICLE_KEEP_UNITS[want]]);
+    // each unit goes in at p before the ones already there, so push them last-first
+    for (const u of [...ARTICLE_KEEP_UNITS[want]].reverse()) inserts.push([p, u]);
   });
   if (!inserts.length) return { stream, togglable, notes };
   inserts.sort((a, b) => b[0] - a[0]);
