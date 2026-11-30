@@ -149,7 +149,7 @@ def cluster(items, threshold=THRESHOLD):
     links = {}
     keyed = {}
     for i, it in enumerate(items):
-        for k in _etym_keys(it):
+        for k in sorted(_etym_keys(it)):      # a set: its order (the hash seed's) chose link roots
             keyed.setdefault(k, []).append(i)
     for k, idxs in keyed.items():
         for j in idxs[1:]:

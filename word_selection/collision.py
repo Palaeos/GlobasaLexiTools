@@ -188,12 +188,13 @@ def check(cand, exclude=(), kind="ordinary"):
     for w in keys.get(key(cand), []):
         if w != cand and w not in ex:
             rep["homophone"].append((w, gloss(w)))
-    for e in edits1(cand):
+    # sorted: edits1 is a set, and its order (the hash seed's) ordered the pairs of a tier
+    for e in sorted(edits1(cand)):
         if e in words and e not in ex:
             tier, why = pair_tier(cand, e)
             rep["minimal_pairs"].append({"word": e, "gloss": gloss(e), "tier": tier, "why": why})
     seen = {m["word"] for m in rep["minimal_pairs"]} | {h[0] for h in rep["homophone"]}
-    for e in edits1(key(cand)):
+    for e in sorted(edits1(key(cand))):
         for w in keys.get(e, []):
             if w != cand and w not in seen and w not in ex:
                 seen.add(w)

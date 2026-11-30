@@ -424,7 +424,7 @@ def globasa_coverage(sides):
     lx = lex()
     out = [{"word": g, "eng": lx.get(g.lower(), {}).get("eng", ""), "covers": cv,
             "merges": len(cv) > 1} for g, cv in found.items()]
-    return sorted(out, key=lambda x: -sum(len(v) for v in x["covers"].values()))
+    return sorted(out, key=lambda x: (-sum(len(v) for v in x["covers"].values()), x["word"]))
 
 
 MAX_SAME_ROOT = 12
@@ -632,7 +632,8 @@ def compare_to_pivot(words, concept_def, pivot):
         if not score:
             return []
         top = max(score.values())
-        return sorted((w for w, n in score.items() if 2 * n >= top), key=lambda w: -score[w])
+        # ties by word: the tables' word sets would order them by the hash seed
+        return sorted((w for w, n in score.items() if 2 * n >= top), key=lambda w: (-score[w], w))
 
     # Existing Globasa words for each side, and the neighbouring tables they already
     # cover. The umbrella words under scrutiny (those for the concept's own English
