@@ -1,0 +1,8 @@
+{
+  "_comment": "Where the web Word Selector loads its data (web_selector/build_shards.py output). revision = a Hugging Face commit of the dataset repo (written by web_selector/upload_shards.py after the user's upload); null = dist/shards, a local link for testing (deploy.sh refuses to deploy without a revision).",
+  "shards": {
+    "repo": "Paleos/globasa-word-selector-data",
+    "type": "dataset",
+    "revision": null
+  }
+}
