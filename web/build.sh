@@ -10,6 +10,7 @@
 #   coref/en/ the LitBank mode's coreference model, only if exported
 #             (tagger/export_litbank_coref.py; COREF_EXPORT, default on Warehouse2)
 #   mecab/ipadic-utf8/  MeCab's dictionary for jpn->qgb, gzipped (MECAB_DIC)
+#   glosses.json  short English glosses of Globasa words (word alternatives; build_glosses.py)
 #   src/ py/  the pipeline runner;  index.html, worker.js      (site/)
 #
 #   web/build.sh            everything
@@ -22,6 +23,7 @@ PY="${PYTHON:-$ROOT/venv/bin/python}"
 
 [ "${1:-}" = --no-wasm ] || "$HERE/build_wasm.sh"
 "$PY" "$HERE/build_modes.py"
+"$PY" "$HERE/build_glosses.py"
 
 if [ ! -f "$HERE/node_modules/pyodide/pyodide.asm.wasm" ]; then
   (cd "$HERE" && npm ci --no-audit --no-fund)

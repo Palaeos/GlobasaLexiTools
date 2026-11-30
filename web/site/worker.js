@@ -3,6 +3,7 @@
 // Pair files are kept in the Cache API under the bundle version, so a second visit
 // loads them from disk; a rebuilt bundle has a new version and replaces the old cache.
 import { Translator } from "./src/pipeline.mjs";
+import { translateWithChoices } from "./src/aide.mjs";
 import { EnglishTagger } from "./src/tagger.mjs";
 import { LitBankCoref, PROFILES } from "./src/coref.mjs";
 import { Mecab } from "./src/mecab.mjs";
@@ -146,6 +147,18 @@ function loadMecab() {
   return mecabLoading;
 }
 
+// Short English glosses of Globasa words for the alternatives menu (into Globasa only),
+// fetched the first time such a mode translates; without them the menu shows lemmas only.
+let glossesLoading = null;
+function glosses() {
+  if (!glossesLoading) {
+    // not in the pair cache: its name follows the pairs' version, not this file's
+    glossesLoading = fetch("glosses.json").then((r) => (r.ok ? r.json() : null))
+      .catch(() => { glossesLoading = null; return null; });
+  }
+  return glossesLoading;
+}
+
 async function load(mode) {
   if (translator.modes.has(mode)) return post("loaded", { mode });
   const manifest = await (await fetch(`pairs/${mode}.json`)).json();
@@ -171,8 +184,12 @@ self.onmessage = async (e) => {
       await load(e.data.mode);
       await setLitbank(Boolean(e.data.litbank), e.data.profile);
       const t0 = performance.now();
-      const r = await translator.translate(e.data.mode, e.data.text, e.data.setvar || "");
-      post("result", { id, ...r, ms: Math.round(performance.now() - t0) });
+      const mode = e.data.mode;
+      const gl = translator.modes.get(mode).tgt === "qgb" ? await glosses() : null;
+      // per-word choices (src/aide.mjs): {overrides, articles, tenses}, keyed by bidix unit
+      const choices = { overrides: e.data.overrides || {}, articles: e.data.articles || {}, tenses: e.data.tenses || {} };
+      const r = await translateWithChoices(translator, mode, e.data.text, e.data.setvar || "", choices, gl);
+      post("result", { id, mode, ...r, ms: Math.round(performance.now() - t0) });
     }
   } catch (err) {
     post("error", { id, message: String(err && err.message || err), step: err && err.step });

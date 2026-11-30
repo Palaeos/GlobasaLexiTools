@@ -10,7 +10,7 @@
 #   web/deploy.sh --push     ... only if every source is public (write_sources.py --check), then push
 #   SITE_DIR=path            site checkout (default: ../globasa-tools next to GlobasaLexiTools)
 #   SKIP_WASM=1              reuse web/dist/wasm
-#   SKIP_TESTS=1             skip smoke + parity (only for a page-only change already tested)
+#   SKIP_TESTS=1             skip smoke + parity + word-choice tests (only for a page-only change already tested)
 #   NODE=path                a Node >= 18 (the tests use top-level await)
 # Model folders with a Hugging Face revision in models.json (web/upload_models.py) are left out.
 # Tests run under web/test/capped.py (GLOBASA_MEM_GB, default 40% of RAM).
@@ -25,7 +25,8 @@ PUSH=""; [ "${1:-}" = --push ] && PUSH=1
 
 if [ -n "${SKIP_WASM:-}" ]; then "$HERE/build.sh" --no-wasm; else "$HERE/build.sh"; fi
 if [ -z "${SKIP_TESTS:-}" ]; then
-  (cd "$HERE" && python3 test/capped.py "$NODE" test/smoke_tools.mjs && python3 test/capped.py "$NODE" test/parity.mjs)
+  (cd "$HERE" && python3 test/capped.py "$NODE" test/smoke_tools.mjs && python3 test/capped.py "$NODE" test/parity.mjs \
+     && python3 test/capped.py "$NODE" test/aide.mjs && python3 test/capped.py "$NODE" test/aide_page.mjs)
 fi
 if [ -n "$PUSH" ]; then python3 "$HERE/write_sources.py" --check; else python3 "$HERE/write_sources.py"; fi
 cp "$HERE/LICENSE" "$HERE/dist/LICENSE"
