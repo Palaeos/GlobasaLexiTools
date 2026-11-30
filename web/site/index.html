@@ -117,8 +117,10 @@
       break starts afresh). Other neural stages are skipped and the rule-based behaviour is used; each stage is listed
       under the translation.</p>
     <p><strong>Word choices.</strong> A dotted word with ▾ has other translations in the dictionary: pick one and
-      the text is translated again with that word fixed. English → Globasa also offers <em>un</em> on nouns
-      that had an English article and <em>nun</em> on present-tense verbs (Globasa leaves both unmarked); Globasa →
+      the text is translated again with that word fixed. English → Globasa leaves out what Globasa
+      leaves unmarked, but lets you keep it: <em>un</em> on a singular noun that had <em>a/an</em>, <em>hin</em> or
+      <em>den</em> on a noun that had <em>the</em>, and <em>nun</em> on present-tense verbs. None is added unless you
+      click it. Globasa →
       English lets you put <em>a</em> or <em>the</em> before a noun (∅ = none). Choices stay while you retranslate
       the same text and are cleared for a new one.</p>
     <p id="excluded"></p>
@@ -231,7 +233,8 @@ function clickable(el, fn) {
   return el;
 }
 
-// "un" before a noun, "nun" before a verb: Globasa leaves both unmarked, a click puts one in
+// "un"/"hin"/"den" before a noun, "nun" before a verb: left out by default (Globasa leaves
+// them unmarked); a click keeps that information, a second click drops it again
 function chip(label, store, idx) {
   const c = document.createElement("span");
   c.className = "chip" + (store[idx] === label ? " on" : "");
@@ -258,7 +261,7 @@ function renderOutput(d) {
   inter.forEach((ix, k) => {
     if (ix.type === "suppressed_article") {
       const n = inter.find((c) => c.type === "word" && c.biltrans_idx === ix.noun_idx && c.output_idx != null);
-      if (n) unWords.set(n.output_idx, ix.biltrans_idx);
+      if (n) unWords.set(n.output_idx, ix);
     } else if (ix.type === "tense_marker") {
       const v = inter.slice(k + 1).find((c) => c.type === "word" && c.is_verb && c.output_idx != null);
       if (v && !nunWords.has(v.output_idx)) nunWords.set(v.output_idx, ix.biltrans_idx);
@@ -271,7 +274,7 @@ function renderOutput(d) {
     const span = document.createElement("span");
     span.className = "tok";
     const ix = byWord.get(i);
-    if (fromEng && unWords.has(i)) span.append(chip("un", articles, unWords.get(i)));
+    if (fromEng && unWords.has(i)) { const ax = unWords.get(i); for (const o of ax.options) span.append(chip(o, articles, ax.biltrans_idx)); }
     if (fromEng && nunWords.has(i)) span.append(chip("nun", tenses, nunWords.get(i)));
     if (toEng && ix && ix.is_noun) {
       const cur = articles[ix.biltrans_idx] || "";

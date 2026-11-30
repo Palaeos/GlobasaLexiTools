@@ -10,8 +10,8 @@
 //
 // Choices (all keyed by the unit's index in the bidix output, as in Word Viewer.py):
 //   overrides {idx: lemma}        keep only that translation (biprefs CG and lrx cannot undo it)
-//   articles  {idx: "un"|"a"|"the"|""}
-//       eng->qgb: "un" on an English article -> "un" before its noun phrase
+//   articles  {idx: "un"|"hin"|"den"|"a"|"the"|""}
+//       eng->qgb: "un" on a/an, "hin"/"den" on the -> put before its noun phrase (never by default)
 //       qgb->eng: "the"/"a" inserted before a Globasa noun
 //   tenses    {idx: "nun"}        eng->qgb: "nun" before that present-tense verb
 // With no choices the hooks leave the stream as it is, except that a bare present-tense
@@ -19,9 +19,9 @@
 //
 // Differences from Word Viewer.py, all because its chips do nothing on the current eng-qgb
 // pair (its rtx drops every article and emits no bare present preverb), decided 2026-11-30:
-//   - "un" is offered only after a/an before a singular noun (number marking; not "the",
-//     plural or uncounted nouns, 2026-11-30) and is put into the generator's input
-//     (^un<num>$) before the noun and the
+//   - "un" is offered only after a/an before a singular noun (number marking; not plural
+//     or uncounted nouns), "hin"/"den" after "the" (2026-11-30); a chosen one is put into
+//     the generator's input (^un<num>$, ^hin<det>$, ^den<det>$) before the noun and the
 //     adjectives in front of it, instead of keeping the noun <sg> so transfer would add it;
 //     an article left alone (or switched off) is not touched at all (Word Viewer.py drops
 //     every article from the stream and makes the next noun <sp>).
@@ -48,6 +48,8 @@ const ASPECT_AUX_LEMMAS = new Set(["be", "have"]);
 const OWN_PREVERB_LEMMAS = new Set(["will", "shall"]);
 const VBPR_RE = /\^u(<vbpr>(?:<[^>]+>)*)\$( ?)/g;
 const UN_UNIT = "un<num>";                 // generates "un" (Globasa has no un<det>)
+// what a dropped English article may be kept as, and the generator unit for each
+const ARTICLE_KEEP_UNITS = { un: UN_UNIT, hin: "hin<det>", den: "den<det>" };
 const NUN_UNIT = "u<vbpr><pres>";          // generates "nun"
 const ARTICLE_UNITS = { the: "the<det><def><sp>/the<det><def><sp>", a: "a<det><ind><sg>/a<det><ind><sg>" };
 
@@ -260,16 +262,21 @@ function lexicalVerb(tokens, i) {
   return i;
 }
 
-// "un" is only justified by number marking: an indefinite singular article (a/an:
-// <det><ind><sg>) whose noun is itself singular (<n>…<sg>). "the", plural and uncounted
-// nouns get no chip (user decision 2026-11-30). Returns the noun's index, or -1.
-export function unNoun(tokens, i) {
+// A dropped English article may be kept, never by default, only when a translator picks it:
+//   a/an (<det><ind><sg>) before a singular noun -> "un" (justified by number marking;
+//     not before plural or uncounted nouns)
+//   the (<det><def>) -> "hin" or "den", for the places a demonstrative is wanted
+//     (Vanege's stories; user request 2026-11-30)
+// Returns {noun, options} or null.
+export function articleChoice(tokens, i) {
   const tok = tokens[i];
-  if (!tok.is_suppressed_article) return -1;
-  if (!tok.source_tags.includes("<ind>") || !tok.source_tags.includes("<sg>")) return -1;
+  if (!tok.is_suppressed_article) return null;
   const noun = tokens.findIndex((t, j) => j > i && t.is_noun);
-  if (noun < 0 || !tokens[noun].source_tags.includes("<sg>")) return -1;
-  return noun;
+  if (noun < 0) return null;
+  if (tok.source_tags.includes("<ind>") && tok.source_tags.includes("<sg>"))
+    return tokens[noun].source_tags.includes("<sg>") ? { noun, options: ["un"] } : null;
+  if (tok.source_tags.includes("<def>")) return { noun, options: ["hin", "den"] };
+  return null;
 }
 
 // "nun" is only justified by tense marking: the English finite verb carries <pres>.
@@ -297,14 +304,15 @@ export function insertMarkers(stream, tokens, choices, mode, emitted = new Set()
     inserts.push([p, NUN_UNIT]);
   }
   tokens.forEach((tok, i) => {
-    if (!tok.is_suppressed_article || !(has(articles, i) && articles[i] === "un")) return;
-    const noun = unNoun(tokens, i);
-    if (noun < 0) return;            // not justified by number marking: never inserted
+    const want = has(articles, i) ? articles[i] : "";
+    const ch = want ? articleChoice(tokens, i) : null;
+    if (!ch || !ch.options.includes(want)) return;   // not offered here: never inserted
+    const noun = ch.noun;
     let p = locate(segs, toks, noun, overrides, (tags) => tags.includes("<n>"));
-    if (p < 0) { notes.push(`un for "${tok.source_lemma}": (fallback: noun not found after transfer; not inserted)`); return; }
+    if (p < 0) { notes.push(`${want} for "${tok.source_lemma}": (fallback: noun not found after transfer; not inserted)`); return; }
     // in front of the adjectives before the noun: un day myaw
     for (let q = prevUnit(segs, p); q >= 0 && /^[^<]+<adj>/.test(segs[q].u); q = prevUnit(segs, q)) p = q;
-    inserts.push([p, UN_UNIT]);
+    inserts.push([p, ARTICLE_KEEP_UNITS[want]]);
   });
   if (!inserts.length) return { stream, togglable, notes };
   inserts.sort((a, b) => b[0] - a[0]);
@@ -352,8 +360,8 @@ export function buildTokenInfo(words, tokens, mode, togglable = new Set(), gloss
   const interactions = [];
   tokens.forEach((tok, i) => {
     if (ENG_QGB(mode) && tok.is_suppressed_article) {
-      const noun = unNoun(tokens, i);
-      if (noun >= 0) interactions.push({ biltrans_idx: i, type: "suppressed_article", source: tok.source_lemma, noun_idx: noun });
+      const ch = articleChoice(tokens, i);
+      if (ch) interactions.push({ biltrans_idx: i, type: "suppressed_article", source: tok.source_lemma, noun_idx: ch.noun, options: ch.options });
       return;
     }
     if (togglable.has(i)) interactions.push({ biltrans_idx: i, type: "tense_marker", source: tok.source_lemma });

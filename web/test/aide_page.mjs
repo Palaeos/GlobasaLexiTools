@@ -115,6 +115,8 @@ const alts = out.querySelectorAll(".alt");
 check(alts.some((a) => a.textContent.startsWith("bwaw")), "dog has a ▾ menu");
 const chips = out.querySelectorAll(".chip").map((c) => c.textContent);
 check(chips.includes("un") && chips.filter((c) => c === "nun").length === 2, `un chip + two nun chips (got ${chips})`);
+check(chips.includes("hin") === chips.includes("den") && (!/\bthe\b/i.test($("src").value) || chips.includes("hin")), `hin/den chips on a noun after "the" (got ${chips})`);
+check(!/\b(un|nun|hin|den)\b/.test(plain(out)), "no un/nun/hin/den in the default output");
 // open the menu on bwaw, pick manbwaw
 alts.find((a) => a.textContent.startsWith("bwaw")).fire("click");
 const items = doc.querySelector(".menu").querySelectorAll(".lemma").map((x) => x.textContent);
