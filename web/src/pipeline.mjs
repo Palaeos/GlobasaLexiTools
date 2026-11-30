@@ -6,6 +6,19 @@ import { initTools, runToolSync, setIcuData } from "./tools.mjs";
 const STREAMCMD_RE = /\[<STREAMCMD:[^\]]*>\]/g;
 export const BROWSER_FALLBACK = "no neural service in browser";
 
+// Where Translator.translate runs its hooks: after = the bidix (first lt-proc -b), or the
+// qgb-case.py mark step right after it (that step looks sentence-initial capitals up in the
+// bidix again and would put back the readings a choice removed); gen = the first generator
+// after the bidix (lt-proc -g), as Word Viewer.py _split_mode splits a mode. -1 when absent.
+export function splitPoints(m) {
+  const bi = m.steps.findIndex((s) => s.tool === "lt-proc" && s.args[0] === "-b");
+  const next = m.steps[bi + 1];
+  const after = bi >= 0 && next && next.py && next.py.endsWith("/qgb-case.py") && next.args[0] === "mark" ? bi + 1 : bi;
+  const gen = bi < 0 ? -1
+    : m.steps.findIndex((s, i) => i > bi && s.tool === "lt-proc" && s.args[0] === "-g");
+  return { bi, after, gen };
+}
+
 export class Translator {
   // opts: {wasm, mjs, icu: Uint8Array, pyodide: loaded Pyodide instance, runnerPy: source text}
   async init(opts) {
@@ -60,14 +73,22 @@ export class Translator {
   // Returns {output, notes: [string], steps: [{name, ms}]}.
   // setvar: AP_SETVAR string ("story,eng_variety=US"), as the apertium wrapper uses it:
   // in the environment of the Python steps and as a stream command for the tools.
-  async translate(mode, text, setvar = "") {
+  // opts.hooks (src/aide.mjs, per-word choices): afterBiltrans(stream) -> stream runs on the
+  // output of the bidix (lt-proc -b, or its qgb-case.py mark step), beforeGen(stream) ->
+  // stream on the input of the first generator after it (lt-proc -g); both found by tool
+  // and arguments (splitPoints), not by position. Without hooks the run is the plain pipeline.
+  async translate(mode, text, setvar = "", opts = {}) {
     const m = this.modes.get(mode);
     if (!m) throw new Error(`mode not loaded: ${mode}`);
+    const hooks = opts.hooks || {};
+    const { after, gen } = splitPoints(m);
     // As the apertium command: text (newline-terminated) -> apertium-destxt; the SETVAR
     // stream command goes in after destxt and is removed again before apertium-retxt.
     let stream = text + (text.endsWith("\n") ? "" : "\n");
     const notes = [], steps = [];
-    for (const s of m.steps) {
+    for (let k = 0; k < m.steps.length; k++) {
+      const s = m.steps[k];
+      if (k === gen && hooks.beforeGen) stream = hooks.beforeGen(stream);
       if (s.tool === "apertium-retxt") stream = stream.replace(STREAMCMD_RE, "");
       const t0 = performance.now();
       let name, r;
@@ -121,6 +142,7 @@ export class Translator {
       }
       stream = r.stdout;
       if (s.tool === "apertium-destxt" && setvar) stream = `[<STREAMCMD:SETVAR:${setvar}>]` + stream;
+      if (k === after && hooks.afterBiltrans) stream = hooks.afterBiltrans(stream);
     }
     return { output: stream.replace(STREAMCMD_RE, "").trim(), notes, steps };
   }
