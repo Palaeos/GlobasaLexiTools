@@ -236,3 +236,34 @@ def gzip_bytes(data):
         f.write(data)
     return buf.getvalue()
 
+
+# ---------------------------------------------------------------------------
+# MeCab (IPAdic) for Japanese without a romanization: cutlet (UniDic) cannot run in Pyodide.
+# The browser worker installs the wasm MeCab of web/src/mecab.mjs; natively (web-profile
+# parity runs) the mecab command with the same IPAdic answers.
+# ---------------------------------------------------------------------------
+
+IPADIC = os.environ.get("MECAB_IPADIC", "/var/lib/mecab/dic/ipadic-utf8")
+_mecab = None
+
+
+class NeedResource(BaseException):
+    """A resource the browser loads asynchronously is not loaded yet: the worker loads it
+    and runs the request again. A BaseException, so the pipeline's `except Exception`
+    fallbacks (a failing transliteration -> no form) do not swallow it."""
+
+
+def set_mecab(fn):
+    global _mecab
+    _mecab = fn
+
+
+def mecab_parse(text):
+    """MeCab's default output (surface \\t features ... EOS) for text."""
+    if _mecab is not None:
+        return _mecab(text)
+    if IN_BROWSER:
+        raise NeedResource("mecab")
+    import subprocess
+    return subprocess.run(["mecab", "-d", IPADIC], input=text, capture_output=True, text=True,
+                          check=True).stdout

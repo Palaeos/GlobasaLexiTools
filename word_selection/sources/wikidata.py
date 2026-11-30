@@ -7,6 +7,7 @@ is cached on disk (requests-cache), so repeated lookups are offline.
 
 import os
 import re
+import sys
 import time
 from functools import lru_cache
 
@@ -40,6 +41,8 @@ def session():
 def api_get(endpoint, params):
     """GET with retries for maxlag / 429 / transient errors (as resolve_commons_images.api_get)."""
     params = {"format": "json", "formatversion": 2, "maxlag": 5, **params}
+    if sys.platform == "emscripten":     # the web Word Selector: anonymous CORS (requests -> XHR via pyodide_http)
+        params["origin"] = "*"
     for attempt in range(MAX_RETRIES):
         try:
             r = session().get(endpoint, params=params, timeout=TIMEOUT)

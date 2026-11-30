@@ -4,7 +4,7 @@ Also the leave-one-out evaluation over existing roots."""
 import random
 import re
 
-from . import abjad, blend, cluster as clustering, sinosphere, collision, form_rules, lexicon, select, sources, translit, vocalization
+from . import abjad, backend, blend, cluster as clustering, sinosphere, collision, form_rules, lexicon, select, sources, translit, vocalization
 from .align import distance, edit_count
 from .languages import BY_CODE, CODES
 
@@ -15,6 +15,9 @@ BLENDS_PER_CLUSTER = 8
 def _arabic_dictionary(w, context):
     """An unvocalized Arabic word: the Camel Morph vocalization dictionary first, its
     Wiktionary-based forms after it as marked fallbacks."""
+    if backend.WEB_PROFILE:
+        w.setdefault("flags", []).append(vocalization.WEB_ARABIC)
+        return
     # only a romanization the source gave with this sense (a translation table's) may
     # choose among readings; the entry's first one may belong to another homograph
     roman_form = (w["forms"][0] if w["forms"] and w.get("roman") and not w.get("roman_from") else "")
@@ -33,6 +36,9 @@ def _arabic_dictionary(w, context):
 def _persian_dictionary(w):
     """A Persian word: KaamelDict first, Wiktionary-based forms after it as marked
     fallbacks (Wiktionary's reading still picks among the dictionary's variants)."""
+    if backend.WEB_PROFILE:
+        w.setdefault("flags", []).append(vocalization.WEB_PERSIAN)
+        return
     roman_form = w["forms"][0].replace(" ", "") if w["forms"] and w.get("roman") else ""
     got, flag = vocalization.persian_forms(w["word"], roman_form)
     if not got:

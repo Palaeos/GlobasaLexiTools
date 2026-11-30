@@ -94,8 +94,22 @@ def build_arabic(db=CAMEL_DB, out=CAMEL_INDEX):
     return len(index)
 
 
+# The web Word Selector ships neither dictionary (user, 2026-11-30: KaamelDict is GPL and never
+# shipped; Camel Morph not in v1): its words keep the Wiktionary-based forms.
+WEB_ARABIC = ("vowels from Wiktionary only (fallback: the Camel Morph dictionary is not shipped "
+              "to the browser in v1)")
+WEB_PERSIAN = "vowels from Wiktionary only (fallback: KaamelDict is GPL and not shipped to the browser)"
+
+
+def _web_profile():
+    from . import backend
+    return backend.WEB_PROFILE
+
+
 @lru_cache(maxsize=1)
 def _arabic_index():
+    if _web_profile():
+        return {}
     if not os.path.exists(CAMEL_INDEX):
         build_arabic()
     with open(CAMEL_INDEX, encoding="utf-8") as f:
@@ -212,6 +226,8 @@ def build_persian(csv_path=KAAMEL_CSV, out=KAAMEL_INDEX):
 
 @lru_cache(maxsize=1)
 def _persian_index():
+    if _web_profile():
+        return {}
     if not os.path.exists(KAAMEL_INDEX):
         build_persian()
     with open(KAAMEL_INDEX, encoding="utf-8") as f:

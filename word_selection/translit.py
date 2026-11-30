@@ -245,12 +245,84 @@ _cutlet = None
 
 def _ja_romaji(word):
     global _cutlet
+    from . import backend
+    if backend.WEB_PROFILE:          # (fallback: cutlet cannot run in the browser) MeCab IPAdic reading
+        return _ja_romaji_mecab(word)
     if _cutlet is None:
         import cutlet
         import unidic_lite
         _cutlet = cutlet.Cutlet("hepburn", mecab_args='-d "{}" -r /dev/null'.format(unidic_lite.DICDIR))
         _cutlet.use_foreign_spelling = False
     return _cutlet.romaji(word)
+
+
+JA_MECAB_HOW = "MeCab IPAdic reading (fallback: cutlet/UniDic cannot run in the browser)"
+_GOJUON = ("アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤ_ユ_ヨラリルレロワヰ_ヱヲ"
+           "ガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポ")
+_ROMAJI = ("a i u e o ka ki ku ke ko sa shi su se so ta chi tsu te to na ni nu ne no ha hi fu he ho "
+           "ma mi mu me mo ya _ yu _ yo ra ri ru re ro wa i _ e wo ga gi gu ge go za ji zu ze zo "
+           "da ji zu de do ba bi bu be bo pa pi pu pe po").split()
+_KANA = {k: r for k, r in zip(_GOJUON, _ROMAJI) if k != "_"}
+_KANA.update({"ァ": "a", "ィ": "i", "ゥ": "u", "ェ": "e", "ォ": "o", "ヴ": "vu", "ン": "n", "ヮ": "wa"})
+_SMALL_Y = {"ャ": "a", "ュ": "u", "ョ": "o"}
+_SMALL_V = {"ァ": "a", "ィ": "i", "ェ": "e", "ォ": "o", "ゥ": "u"}
+
+
+def _kana_romaji(kana):
+    """Katakana (or hiragana) -> wapuro-style Hepburn as cutlet writes it: long vowels
+    doubled (ラーメン raamen, ヨウカイ youkai), っ doubles the next consonant, ン before a
+    vowel or y is n'."""
+    k = "".join(chr(ord(c) + 0x60) if "ぁ" <= c <= "ゖ" else c for c in kana)
+    out, i = [], 0
+    while i < len(k):
+        c, nxt = k[i], k[i + 1] if i + 1 < len(k) else ""
+        if c == "ッ":
+            out.append("\0")                       # doubled consonant, filled below
+        elif c == "ー":
+            out.append(next((ch for s in reversed(out) for ch in reversed(s) if ch in "aeiou"), ""))
+        elif nxt in _SMALL_Y and c in _KANA and _KANA[c].endswith("i") and c not in "イ":
+            base = _KANA[c][:-1]
+            base = base if base.endswith(("sh", "ch", "j")) else base + "y"
+            out.append(base + _SMALL_Y[nxt])
+            i += 1
+        elif nxt in _SMALL_V and c in _KANA and c not in "ァィゥェォ":
+            base = {"ヴ": "v", "フ": "f", "テ": "t", "デ": "d", "ウ": "w", "ツ": "ts", "シ": "sh", "ジ": "j",
+                    "チ": "ch", "ト": "t", "ド": "d"}.get(c, _KANA[c][:-1])
+            out.append(base + _SMALL_V[nxt])
+            i += 1
+        elif c == "ン":
+            out.append("n'" if nxt and (_KANA.get(nxt, "x")[0] in "aeiouy") else "n")
+        elif c in _KANA:
+            out.append(_KANA[c])
+        else:
+            out.append(c)
+        i += 1
+    s = "".join(out)
+    s = re.sub("\0ch", "tch", s)
+    return re.sub("\0(.)", r"\1\1", s).replace("\0", "")
+
+
+def _ja_how():
+    from . import backend
+    return JA_MECAB_HOW if backend.WEB_PROFILE else "cutlet"
+
+
+def _ja_romaji_mecab(word):
+    """cutlet.romaji() stand-in: MeCab IPAdic tokens' readings, particles は/へ/を as
+    wa/e/wo, tokens joined by spaces, first letter capitalised."""
+    toks = []
+    from . import backend
+    for line in backend.mecab_parse(word).splitlines():
+        if line == "EOS" or "\t" not in line:
+            continue
+        surface, feats = line.split("\t", 1)
+        f = feats.split(",")
+        reading = f[7] if len(f) > 7 and f[7] != "*" else surface
+        if f[0] == "助詞" and surface in ("は", "へ", "を"):
+            reading = {"は": "wa", "へ": "e", "を": "wo"}[surface]
+        toks.append(_kana_romaji(reading))
+    s = " ".join(t for t in toks if t)
+    return s[:1].upper() + s[1:]
 
 
 def _ko_rr(word):
@@ -307,7 +379,7 @@ def to_globasa(lang, word, roman="", ipa=""):
         add(apply(PINYIN, strip_marks(src, keep="̈").replace("ü", "ü")), "roman" if r else "pypinyin")
     elif lang == "ja":
         src = r or (_ja_romaji(w).lower() if (HAN.search(w) or KANA.search(w)) else lw)
-        add(apply(HEPBURN, strip_marks(src)), "roman" if r else "cutlet")
+        add(apply(HEPBURN, strip_marks(src)), "roman" if r else _ja_how())
     elif lang == "ko":
         src = r or (_ko_rr(w) if HANGUL.search(w) else lw)
         add(apply(KOREAN, strip_marks(src)), "roman" if r else "korean_romanizer")
