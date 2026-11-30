@@ -19,7 +19,9 @@
 //
 // Differences from Word Viewer.py, all because its chips do nothing on the current eng-qgb
 // pair (its rtx drops every article and emits no bare present preverb), decided 2026-11-30:
-//   - "un" is put into the generator's input (^un<num>$) before the noun and the
+//   - "un" is offered only after a/an before a singular noun (number marking; not "the",
+//     plural or uncounted nouns, 2026-11-30) and is put into the generator's input
+//     (^un<num>$) before the noun and the
 //     adjectives in front of it, instead of keeping the noun <sg> so transfer would add it;
 //     an article left alone (or switched off) is not touched at all (Word Viewer.py drops
 //     every article from the stream and makes the next noun <sp>).
@@ -258,6 +260,20 @@ function lexicalVerb(tokens, i) {
   return i;
 }
 
+// "un" is only justified by number marking: an indefinite singular article (a/an:
+// <det><ind><sg>) whose noun is itself singular (<n>…<sg>). "the", plural and uncounted
+// nouns get no chip (user decision 2026-11-30). Returns the noun's index, or -1.
+export function unNoun(tokens, i) {
+  const tok = tokens[i];
+  if (!tok.is_suppressed_article) return -1;
+  if (!tok.source_tags.includes("<ind>") || !tok.source_tags.includes("<sg>")) return -1;
+  const noun = tokens.findIndex((t, j) => j > i && t.is_noun);
+  if (noun < 0 || !tokens[noun].source_tags.includes("<sg>")) return -1;
+  return noun;
+}
+
+// "nun" is only justified by tense marking: the English finite verb carries <pres>.
+
 // eng->qgb: nun chips on finite present verbs that have no preverb of their own; "un" and
 // "nun" switched on go into the stream. Returns {stream, togglable, notes}.
 export function insertMarkers(stream, tokens, choices, mode, emitted = new Set()) {
@@ -282,8 +298,9 @@ export function insertMarkers(stream, tokens, choices, mode, emitted = new Set()
   }
   tokens.forEach((tok, i) => {
     if (!tok.is_suppressed_article || !(has(articles, i) && articles[i] === "un")) return;
-    const noun = tokens.findIndex((t, j) => j > i && t.is_noun);
-    let p = noun < 0 ? -1 : locate(segs, toks, noun, overrides, (tags) => tags.includes("<n>"));
+    const noun = unNoun(tokens, i);
+    if (noun < 0) return;            // not justified by number marking: never inserted
+    let p = locate(segs, toks, noun, overrides, (tags) => tags.includes("<n>"));
     if (p < 0) { notes.push(`un for "${tok.source_lemma}": (fallback: noun not found after transfer; not inserted)`); return; }
     // in front of the adjectives before the noun: un day myaw
     for (let q = prevUnit(segs, p); q >= 0 && /^[^<]+<adj>/.test(segs[q].u); q = prevUnit(segs, q)) p = q;
@@ -335,7 +352,8 @@ export function buildTokenInfo(words, tokens, mode, togglable = new Set(), gloss
   const interactions = [];
   tokens.forEach((tok, i) => {
     if (ENG_QGB(mode) && tok.is_suppressed_article) {
-      interactions.push({ biltrans_idx: i, type: "suppressed_article", source: tok.source_lemma });
+      const noun = unNoun(tokens, i);
+      if (noun >= 0) interactions.push({ biltrans_idx: i, type: "suppressed_article", source: tok.source_lemma, noun_idx: noun });
       return;
     }
     if (togglable.has(i)) interactions.push({ biltrans_idx: i, type: "tense_marker", source: tok.source_lemma });

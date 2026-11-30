@@ -21,6 +21,7 @@ import { loadPyodide } from "pyodide";
 import { Translator } from "../src/pipeline.mjs";
 import {
   applyOverrides, buildTokenInfo, outputWords, parseBiltrans, scan, suppressTenseMarkers, translateWithChoices,
+  unNoun,
 } from "../src/aide.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -116,7 +117,12 @@ for (const mode of MODES) {
     // 5b. token info on the same output (glosses left out: Word Viewer reads them from its LMDB)
     const info = await py({ op: "info", output: r0.output, biltrans: bil, mode, togglable: [] });
     const mineInfo = buildTokenInfo(outputWords(r0.output).words, mine, mode, new Set(), null);
-    check(JSON.stringify(mineInfo) === JSON.stringify(info.interactions), `${mode} token info differs from _build_token_info: ${text}`);
+    // deliberate difference (2026-11-30): the browser offers "un" only where number marking
+    // justifies it (unNoun: a/an + singular noun) and names that noun; Word Viewer offers it
+    // after every dropped article. Apply the same filter to the reference.
+    const ref = info.interactions.filter((x) => x.type !== "suppressed_article" || unNoun(mine, x.biltrans_idx) >= 0)
+      .map((x) => x.type === "suppressed_article" ? { ...x, noun_idx: unNoun(mine, x.biltrans_idx) } : x);
+    check(JSON.stringify(mineInfo) === JSON.stringify(ref), `${mode} token info differs from _build_token_info: ${text}`);
 
     // 2. pin every other alternative of every ambiguous word
     for (const ix of r0.interactions.filter((x) => x.type === "word" && x.alternatives.length)) {
@@ -208,6 +214,16 @@ for (const mode of MODES) {
   check(/\bun day myaw\b/i.test(un.output), "un chip: 'un day myaw' expected");
   check(off.output === r0.output, "un chip switched off: should equal the default");
   check(tm.length === 2 && /Mi nun oko/.test(nun.output) && /nun no pawbu/.test(nun.output), "nun chips: 'Mi nun oko' and 'nun no pawbu' expected");
+  // un only where number marking justifies it: a/an + singular noun; never the, plural, uncounted
+  const j = await translateWithChoices(t, "eng-qgb", "I see a cat, the dog, a few cats, some water and an apple.");
+  const arts = j.interactions.filter((x) => x.type === "suppressed_article");
+  console.log(`  un offered on: ${arts.map((x) => x.source).join(", ")}`);
+  check(arts.length > 0 && arts.every((x) => /^an?$/i.test(x.source)), "un chip offered on a non-indefinite article");
+  const forced = await translateWithChoices(t, "eng-qgb", "I see the dog.", "", { articles: Object.fromEntries([...Array(12).keys()].map((i) => [i, "un"])) });
+  const plain = await translateWithChoices(t, "eng-qgb", "I see the dog.");
+  check(forced.output === plain.output, "un forced on 'the': must not be inserted");
+  const pl = await translateWithChoices(t, "eng-qgb", "I see cats.", "", { articles: Object.fromEntries([...Array(8).keys()].map((i) => [i, "un"])) });
+  check(!/\bun\b/.test(pl.output), "un inserted before a plural noun");
   const q0 = await translateWithChoices(t, "qgb-eng", "Mi oko bon myaw.");
   const noun = q0.interactions.find((x) => x.type === "word" && x.is_noun);
   const the = await translateWithChoices(t, "qgb-eng", "Mi oko bon myaw.", "", { articles: { [noun.biltrans_idx]: "the" } });

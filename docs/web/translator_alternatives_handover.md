@@ -62,3 +62,8 @@ All run niced under `web/test/capped.py` (Node 24 from ~/.nvm; the system `node`
 - this handover (next commit)
 
 Git here has no user identity configured in the session; commits used the author of the previous commit (as `web/deploy.sh` does).
+
+## Update 2026-11-30: chips only where marking justifies them (user request)
+- **un** is offered (and inserted) only for an English indefinite singular article (a/an, `<det><ind><sg>`) whose noun is singular (`<n>…<sg>`). No chip after "the", before plural or uncounted nouns; a forced "un" choice there is ignored. The interaction carries `noun_idx`, so the page puts the chip on exactly that noun.
+- **nun** was already limited to English finite verbs tagged `<pres>` (not be/have/will/shall).
+- Tests: aide.mjs 467/467 (new checks: no chip on the/plural/uncounted, forced un on "the" and on a plural is not inserted; the Word Viewer token-info reference gets the same filter), aide_page.mjs 20/20.

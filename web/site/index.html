@@ -240,20 +240,6 @@ function chip(label, store, idx) {
   return clickable(c, () => { store[idx] = store[idx] === label ? "" : label; retranslate(); });
 }
 
-// the article the noun after a dropped English article stands for (translation_aide.html
-// findSuppressedArticleIdx)
-function suppressedArticleBefore(inter, nounIdx) {
-  for (let k = 0; k < inter.length; k++) {
-    if (inter[k].type !== "suppressed_article" || inter[k].biltrans_idx >= nounIdx) continue;
-    let found = true;
-    for (let j = k + 1; j < inter.length; j++) {
-      if (inter[j].type === "word" && inter[j].is_noun) { if (inter[j].biltrans_idx !== nounIdx) found = false; break; }
-    }
-    if (found) return inter[k].biltrans_idx;
-  }
-  return null;
-}
-
 function renderOutput(d) {
   const out = $("out");
   closeMenu();
@@ -268,11 +254,11 @@ function renderOutput(d) {
     const had = byWord.get(ix.output_idx);
     if (!had || (!useful(had) && useful(ix))) byWord.set(ix.output_idx, ix);
   }
-  const unWords = new Set(), nunWords = new Map();
+  const unWords = new Map(), nunWords = new Map();
   inter.forEach((ix, k) => {
     if (ix.type === "suppressed_article") {
-      const n = inter.slice(k + 1).find((c) => c.type === "word" && c.is_noun && c.output_idx != null);
-      if (n) unWords.add(n.output_idx);
+      const n = inter.find((c) => c.type === "word" && c.biltrans_idx === ix.noun_idx && c.output_idx != null);
+      if (n) unWords.set(n.output_idx, ix.biltrans_idx);
     } else if (ix.type === "tense_marker") {
       const v = inter.slice(k + 1).find((c) => c.type === "word" && c.is_verb && c.output_idx != null);
       if (v && !nunWords.has(v.output_idx)) nunWords.set(v.output_idx, ix.biltrans_idx);
@@ -285,10 +271,7 @@ function renderOutput(d) {
     const span = document.createElement("span");
     span.className = "tok";
     const ix = byWord.get(i);
-    if (fromEng && ix && ix.is_noun && unWords.has(i)) {
-      const a = suppressedArticleBefore(inter, ix.biltrans_idx);
-      if (a != null) span.append(chip("un", articles, a));
-    }
+    if (fromEng && unWords.has(i)) span.append(chip("un", articles, unWords.get(i)));
     if (fromEng && nunWords.has(i)) span.append(chip("nun", tenses, nunWords.get(i)));
     if (toEng && ix && ix.is_noun) {
       const cur = articles[ix.biltrans_idx] || "";
