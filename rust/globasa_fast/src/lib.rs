@@ -6,8 +6,11 @@
 use pyo3::prelude::*;
 
 mod align;
+mod code_search;
+mod crowd;
 mod gestalt;
 mod mst;
+mod reader;
 mod script_search;
 
 #[pymodule]
@@ -21,5 +24,12 @@ fn globasa_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(mst::chuliu_edmonds_one_root, m)?)?;
     m.add_function(wrap_pyfunction!(script_search::anneal_slot, m)?)?;
     m.add_function(wrap_pyfunction!(script_search::slot_cost, m)?)?;
+    m.add_function(wrap_pyfunction!(reader::reader_desc, m)?)?;
+    m.add_function(wrap_pyfunction!(reader::reader_conf, m)?)?;
+    m.add_function(wrap_pyfunction!(reader::reader_descs, m)?)?;
+    m.add_function(wrap_pyfunction!(code_search::code_local_search, m)?)?;
+    m.add_function(wrap_pyfunction!(code_search::crowd_matrix, m)?)?;
+    m.add_function(wrap_pyfunction!(crowd::info_tables, m)?)?;
+    m.add_function(wrap_pyfunction!(crowd::crowd_context, m)?)?;
     Ok(())
 }
