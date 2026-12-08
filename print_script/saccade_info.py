@@ -1,0 +1,1516 @@
+# Information per saccade (user, 2026-12-07/08): the objective for the user's derivative of the Tejameskri v2
+# letter spirit (Tejameskri v2 is another author's script; the derivative is not called Tejameskri) is the text
+# information a reader takes in per fixation, not bits per page area. Tier: judgement (a perception model with
+# literature constants and one calibrated gain); compares the derivative with Globasa written in Latin lowercase.
+#
+# Measure (Legge et al. 2007, J Vis 7(2):9): the visual span = information transmitted summed over the letter slots
+#   around fixation; 13 trigram slots of normal central vision transmit 50.6 bits (0-4.7 bits a slot), and one more
+#   letter recognised adds ~40% reading speed. Pelli & Tillman 2008: reading rate ~ the uncrowded span. Here every
+#   glyph of running Doxo text around a fixation (word centres) contributes the mutual information its reader
+#   confusion transmits under the text's own priors; summed = bits per fixation. Also reported: Globasa letters
+#   correctly read per fixation (a common currency for blocks vs Latin letters) and glyphs read >= 80% correct.
+# Eccentricity: px -> degrees at VIEW_CM (1 CSS px = 1/96 in).
+# Acuity: letter size threshold grows linearly with eccentricity (Anstis 1974, cited by Legge et al. 2007); the
+#   reader sees a glyph at phi as if drawn at size / (1 + phi / E2). E2 = foveal acuity / Anstis slope: acuity =
+#   critical print size 0.2 deg / 3 (Legge et al. 2007: CPS ~ 3x the acuity limit); slope 0.046 deg/deg (Anstis
+#   1974, from memory, not rechecked).
+# Crowding (Pelli & Tillman 2008 Bouma law): EXTENT = critical spacing b x phi, the same for every object, radial
+#   b = 0.5 (Bouma 1970), tangential (adjacent lines) half of it (assumed anisotropy), floored at a few arcmin
+#   foveally; a flanker at centre distance d weighs 1 / (1 + (d / s_c)^4) (smooth edge, assumed). AMPLITUDE:
+#   grows with flanker complexity and saturates (Bernard & Chung 2011, J Vis 11(8):1): A = (1 + C50) cx / (cx +
+#   C50); weaker between dissimilar objects (Pelli & Tillman 2008; Zhang et al. 2009: flankers of another
+#   complexity group crowd much less): x 2^-|log2(cx_target / cx_flanker)|. Load L = sum over flankers; the
+#   reader's noise grows by sqrt(1 + KAPPA L) (divisive normalisation, as crowding_marks.py). Within-glyph crowding
+#   of complex glyphs (Zhang et al. 2009) comes from the reader itself (Pelli complexity noise, features merging at
+#   small effective size).
+# Calibration: KAPPA alone, by bisection, so that Latin lowercase trigrams (uniform letters, monospaced standard
+#   spacing, 1 deg x-height, slots -6..6, Legge's accuracy -> bits line) give 50.6 bits.
+# Reader: human_reader (Rust), all reader transforms (rongorongo turned lines) as in the optimisers; confusion
+#   M_ij -> P(j|i) = M_ij / (1 + sum_k M_ik), P(i|i) = 1 / (1 + sum_k M_ik); tables over effective size x noise,
+#   bilinear in logs.
+# The derivative: letters out/tejameskri_v3_qap.json; a block = onset letter + its mark state drawn as ONE glyph
+#   (letter + marks, so mark-letter interactions are read, not added); l r m s codas = reduced glyphs (RWF wide);
+#   unmarked parts (medials, -y/-w outside ay/aw) = full letters with the virama. Mark layouts = every feasible
+#   row of out/mark_optimizer.json (config, side, scale, marks). Optimisation at each letter height: the mark
+#   layout and the letter spacing (side bearing) that maximise bits per fixation; line pitch from the row.
+# Latin: DejaVu Sans lowercase skeletons, proportional advances, line pitch 1.2 em, over a px/em ladder.
+# Reader transforms: the derivative is read in rongorongo boustrophedon (180 deg weighted 2); Latin and Classical
+#   Chinese are read upright (180 deg weighted 1 like the quarter turns).
+# Misread conversion: P(j|i) = M_ij / D_i, P(i|i) = s_i / D_i, s_i rising from 1 (small errors: the reader's union
+#   bound) to the saturated pairwise value as the row saturates, so the far periphery falls to chance, not below.
+# Other readability criteria (reported; only bits per fixation chooses, then the tie-breaker below):
+#   word identification: the fixated word and the next word (preview), glyph misreads sampled from the reader at
+#     their eccentricity and crowding, respelled: right / another real word (Doxo + word list; an error the reader
+#     does not notice) / non-word (noticed, costs a refixation).
+#   context (user, 2026-12-08: context resolves confusions): each misread sample is also decoded (Decoder): the
+#     MAP lexicon word of the same glyph count under a Witten-Bell bigram prior on the previous unit (backing off to
+#     Doxo unigrams mixed with freq_blend; leave-one-out counts, so the text is not its own prior) x the reader
+#     likelihood of the glyphs read. ctx_right / ctx_other_word: right / wrong real word after decoding. Classical
+#     Chinese decodes characters with a character bigram (no non-word signal, but context still helps it).
+#   word shape (user, 2026-12-08): a second channel in the decoder: each glyph's coarse outline (ink extent per
+#     zone: above / letter / below for the derivative, ascender / x-height / descender for Latin, plus width class)
+#     drawn as boxes and read by the same reader, with only ENV_CROWD (default 0.25, assumed, not calibrated) of
+#     the crowding load: coarse configuration survives crowding better than parts. ctx_letters_right = decoding
+#     without the shape channel, to show its share. Square characters (Chinese, logograms) get no shape channel.
+#   Tie-breaker: among layouts within 2% of the best bits, fewest real-word misreads left after context decoding
+#     (fixated + next).
+# Speed (user, 2026-12-08): layouts are screened with crowd_fast (flanker geometry precomputed per layout, designs
+#   scored in one vectorised pass; Rust crowd_context when built) and only the finalists get the full scorer; reader
+#   tables in Rust (globasa_fast.info_tables) when built; KAPPA and GAP_FRAC cached in out/saccade_calibration.json
+#   by the constants they depend on (RECALIBRATE=1 reruns); reader tables cached on disk (cache/reader_tables/,
+#   keyed by glyphs, sizes, priors, grids, reader parameters and reader source; READER_CACHE=0 off). SECTIONS picks
+#   what runs: default latin,derivative,ligatures; add reference for Classical Chinese and logographic Globasa (not a
+#   focus for now, user 2026-12-08); search runs: SECTIONS=derivative. FAST_SCREEN=0 scores every layout fully.
+#   word-boundary preview: letters ahead whose word gaps are visible; a gap is seen if >= GAP_FRAC x critical
+#     spacing at its eccentricity, GAP_FRAC calibrated so Latin at 16 px/em previews 15 letters (McConkie & Rayner
+#     word-length span, from memory, not rechecked).
+#   robustness: bits per fixation at half acuity (blur, older eyes) and with noise x 1.4 (low contrast).
+#   size reserve: the smallest size reaching 95% of the plateau.
+# Classical Chinese reference (user goal: compete with Classical Chinese in information density): Daodejing (Wang
+#   Bi received text, zh.wikisource, chapters only), Noto Sans CJK TC skeletons, full-width, pitch 1.7 em, upright.
+#   Content in English-word units through translations: Legge 1891 (Gutenberg #216; with / without his
+#   parenthetical insertions) for the Daodejing, the English side of Doxo for Globasa. Reported per fixation and
+#   per page area (px^2 per English word at each script's 95% size).
+# Writes out/saccade_info{TAG}.json.
+import ast
+import json
+import math
+import os
+import re
+import sys
+from collections import Counter, OrderedDict
+
+import numpy as np
+import scipy.special
+from PIL import ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import human_reader as HR
+import tejameskri_essence as TE
+import tejameskri_extract as TX
+import blockgram as B
+import crowd_fast as CF
+
+
+class _Model:
+    """This script's globals as attributes, for crowd_fast (works under python -m cProfile / runpy too)."""
+    def __getattr__(self, k):
+        return globals()[k]
+
+
+MODEL = _Model()
+
+
+
+HR.CURVE_TURN = math.inf                           # angle = curve, as the optimisers
+assert HR._fast() is not None, "needs the Rust reader (globasa_fast)"
+OUT = os.path.join(HERE, "out")
+TAG = os.environ.get("TAG", "")
+SECTIONS = set(os.environ.get("SECTIONS", "latin,derivative,ligatures").split(","))   # + reference: Chinese, logograms
+                                                    # (user 2026-12-08: not a focus for now, off by default)
+if "reference" in SECTIONS:                       # the summary compares against the Latin ladder
+    SECTIONS.add("latin")
+FAST_SCREEN = os.environ.get("FAST_SCREEN", "1") == "1"   # screen layouts with crowd_fast; finalists get the full scorer
+GRAD = os.environ.get("GRAD") == "1"
+
+# ---- viewing and perception constants (see header)
+VIEW_CM = 40.
+DEG_PER_PX = math.degrees(math.atan(2.54 / 96 / VIEW_CM))
+B_RAD = float(os.environ.get("BOUMA_B", .5))
+B_TAN = B_RAD / 2
+S_FOV_DEG = 4 / 60
+EDGE_P = 4.
+C50 = 1.
+E2_DEG = (.2 / 3) / .046
+LEGGE_BITS, LEGGE_SLOTS, LEGGE_XH_DEG = 50.6, 6, 1.
+EXT_DEG = 12.                                      # glyphs farther from fixation are ignored (info ~ 0 there)
+FLANK_K = 40                                       # own-line flankers each side (zone reach, cut at 2 s_c)
+FLANK_LINES = 6                                    # neighbouring lines each side
+N_FIX = int(os.environ.get("N_FIX", 1200))
+EFF_GRID = np.geomspace(2.5, 64, 11)               # effective px per em: Latin (the trigram calibration needs ~48)
+N_SIZES = 9                                        # size points of the other scripts' grids (up to their largest size)
+M_GRID = np.geomspace(1, 300, 14)                  # noise multipliers (far periphery must reach chance)
+H_LADDER = [int(v) for v in os.environ.get("LADDER", "16,14,13,12,11,10,9").split(",")]   # letter heights, px
+LAT_LADDER = [24, 20, 18, 16, 14, 12]              # Latin px per em
+BEARINGS = [0., .03, .06, .1, .15]                 # extra side bearing per glyph, em (derivative)
+EM_PER_H, ASPECT, RWF = .78, .75, 5 / 9
+LATIN_PITCH = 1.2
+rng = np.random.default_rng(11)
+
+# ---- mark geometry and mark states, read from mark_optimizer.py without running it (one definition)
+fnt = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 1000)
+XH_EM = (fnt.getbbox("x")[3] - fnt.getbbox("x")[1]) / 1000
+SPACE_EM = fnt.getlength(" ") / 1000
+_ns = {"math": math, "np": np, "TX": TX, "XH_EM": XH_EM, "EM_PER_H": EM_PER_H, "ASPECT": ASPECT}
+for node in ast.parse(open(os.path.join(HERE, "mark_optimizer.py"), encoding="utf8").read()).body:
+    names = [t.id for t in node.targets if isinstance(t, ast.Name)] if isinstance(node, ast.Assign) else []
+    if (isinstance(node, ast.FunctionDef) and node.name in ("geometry", "place", "zone", "mark_state")) or \
+            set(names) & {"BASE", "th", "SHAPES", "VOWELS", "DIPH", "MEDIALS", "CONFIGS"}:
+        exec(compile(ast.Module([node], []), "mark_optimizer.py", "exec"), _ns)
+place, zone, mark_state, CONFIGS = _ns["place"], _ns["zone"], _ns["mark_state"], _ns["CONFIGS"]
+# headline signs (user, 2026-12-08: vowel / -n signs on the implicit headline, restricted inventory, headline_signs.py):
+# VOWEL_CODE = out/vowel_code{TAG}.json (searched; SIGN_TICK picks a size) or HAND_SIGNS=1 (the hand design). The
+# block's vowel and -n are drawn from headline_signs on the line above the letter instead of mark_optimizer's marks;
+# the canvas zone grows to hold them (one layout per size: mark rows only give the line pitch)
+import headline_signs as HS                                # noqa: E402
+SIGNS = None
+if os.environ.get("VOWEL_CODE"):
+    _vc = json.load(open(os.environ["VOWEL_CODE"], encoding="utf8"))
+    _sz = os.environ.get("SIGN_TICK", min(_vc["sizes"], key=lambda k: _vc["sizes"][k]["best"]["cost"]))
+    HS.TICK, HS.CARET_W = float(_sz), 1.36 * float(_sz)
+    SIGNS = (_vc["sizes"][_sz]["best"]["signs"], _vc["sizes"][_sz]["best"]["n"])
+elif os.environ.get("HAND_SIGNS") == "1":
+    SIGNS = ({"a": None, **HS.HAND["signs"]}, HS.HAND["n"])
+if os.environ.get("ZONE_MIN") and not SIGNS:              # test: the mark layouts on a taller canvas
+    _zone0, _zmin = zone, float(os.environ["ZONE_MIN"])
+    zone = lambda h, scale: max(_zmin, _zone0(h, scale))   # noqa: E731
+if SIGNS:
+    _Z_SIGN = HS.LIFT + HS.TICK + .06
+    zone = lambda h, scale: _Z_SIGN                        # noqa: E731
+    print(f"headline signs: {SIGNS[0]}, -n {SIGNS[1]} (tick {HS.TICK:g}); zone {_Z_SIGN:.2f}", flush=True)
+# Side medials (user, 2026-12-08, from the v2 design: "very simple shapes for the medials"): the medial as a one-stroke
+# sign in its own slot right of the onset, inside the letter zone, hanging from the top line, height = bits(medial) /
+# bits(onset) = 1.89 / 4.11 of the letter (bit sizes measured for v2); vowel marks keep their places. A block with a
+# medial is 1 + SIDE_MED_W letter widths wide. Signs in the slot's unit box (x over the slot, y over its height):
+# r rising tick, l falling tick (l/r: 1 minimal pair), y chevron vs w ring (the heaviest medial pair: open vs closed).
+SIDE_MED_W = float(os.environ.get("SIDE_MED_W", .35))
+SIDE_MED_H = 1.89 / 4.11
+SIDE_MED = {"r-": [[(.15, 1.), (.85, 0.)]], "l-": [[(.15, 0.), (.85, 1.)]], "y-": [[(0., 1.), (.5, 0.), (1., 1.)]],
+            "w-": [[(.5 + .5 * math.cos(t), .5 + .5 * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 13)]]}
+CONFIGS = dict(CONFIGS)
+CONFIGS["vowels + -n + side medials"] = CONFIGS["vowels + -n"] + list(SIDE_MED)
+
+
+def block_w(key):
+    """Width of a block type in letter widths (narrow onsets narrower; wider with a side medial)."""
+    wl = LET_W.get(key[0], 1.)
+    return wl + SIDE_MED_W if any(m in SIDE_MED for m in key[1]) and SIDE_CFG[0] else wl
+
+
+SIDE_CFG = [False]                                       # set per table build: side medials on for this config
+
+ORIENT = {"": "r0", "turned 90° right": "r90", "turned 180°": "r180", "turned 90° left": "r270", "mirrored": "m0",
+          "mirrored + 90°": "m90", "flipped": "m180", "mirrored + 270°": "m270"}
+OMAP = {"r0": lambda x, y: (x, y), "r90": lambda x, y: (1 - y, x), "r180": lambda x, y: (1 - x, 1 - y),
+        "r270": lambda x, y: (y, 1 - x), "m0": lambda x, y: (1 - x, y), "m90": lambda x, y: (y, x),
+        "m180": lambda x, y: (x, 1 - y), "m270": lambda x, y: (1 - y, 1 - x)}
+ES = TE.load()
+
+
+def shape_lines(name):
+    m = re.match(r"(?:old )?(vowel [a-z]|[a-z<])(?: \((.*)\))?$", name)
+    base, o = m[1], ORIENT[m[2] or ""]
+    ls = [[(1., 0.), (0., .5), (1., 1.)]] if base == "<" else \
+        ES[("vowel_" + base[-1]) if base.startswith("vowel") else "consonant_" + base]["lines"]
+    return [[OMAP[o](x, y) for x, y in l] for l in ls]
+
+
+qap = json.load(open(os.path.join(OUT, f"tejameskri_v3_qap{os.environ.get('QAP_TAG', '')}.json"), encoding="utf8"))   # QAP_TAG: other letter set
+LET = ({c: [[tuple(p) for p in l] for l in ls] for c, ls in qap["lines"].items()} if "lines" in qap   # bitstream sets
+       else {c: shape_lines(n) for c, n in qap["assignment"].items()})
+CODA = {c: f["lines"] for c, f in qap["coda"]["forms"].items()}
+LET_W = qap.get("widths", {})                            # letter widths / standard width (narrow onsets)
+MARK_ROWS = [r for r in json.load(open(os.path.join(OUT, "mark_optimizer.json"), encoding="utf8"))["runs"]
+             if r.get("feasible", True)]
+
+# ---- running text (Doxo, Globasa)
+tmx = open(os.path.join(ROOT, "Doxo_passages.tmx"), encoding="utf8").read()
+glb = re.sub(r"<[^>]+>", " ", " ".join(re.findall(r'xml:lang="glb">\s*<seg>(.*?)</seg>', tmx, re.S)).lower())
+ALLOWED = set(LET) | set("aeiou")
+WORDS = [w for w in (w.replace("-", "") for w in B.WORD_RE.findall(glb)) if set(w) <= ALLOWED]   # both scripts
+PARSES = B.load_parses()
+ELEMS = [B.word_elements(w, PARSES)[0] for w in WORDS]
+
+
+def element_glyphs(els, K):
+    """Glyphs of blockgram elements under mark set K: (kind, type key, Latin letters)."""
+    seq = []
+    for e in els:
+        if True:
+            if e[0] == "H":
+                seq.append(("full", (e[1], ("zero",)), 1))
+            elif e[0] == "B":
+                on, med, v, fin = e[1] or "∅", e[2], e[3], e[4]
+                marks, _ = mark_state((med, v, fin if fin in ("n", "y", "w") else ""), K)
+                n_vowel = 1 + ("-n" in marks) + (fin in ("y", "w") and "a" + fin in marks)
+                if med and med + "-" not in K:          # medial as its own letter: it carries the block's marks
+                    seq.append(("full", (on, ("zero",)), on != "∅"))
+                    seq.append(("full", (med, marks), 1 + n_vowel))
+                else:
+                    seq.append(("full", (on, marks), (on != "∅") + bool(med) + n_vowel))
+                if fin in ("y", "w") and "a" + fin not in marks:
+                    seq.append(("full", (fin, ("zero",)), 1))
+                if fin in CODA:
+                    seq.append(("coda", fin, 1))
+    return seq
+
+
+def stems(kind, t, side):
+    """Vertical stem intervals (y in the letter zone, 0..1) of a glyph's letter on its left (0) or right (1) edge."""
+    ls = CODA[t] if kind == "coda" else LET[t[0]]
+    out = []
+    for l in ls:
+        for (x0, y0), (x1, y1) in zip(l, l[1:]):
+            if abs(x0 - side) < .02 and abs(x1 - side) < .02 and abs(y1 - y0) > .02:
+                out.append((min(y0, y1), max(y0, y1)))
+    return out
+
+
+def overlap(ia, ib):
+    return sum(max(0., min(a1, b1) - max(a0, b0)) for a0, a1 in ia for b0, b1 in ib)
+
+
+def joinable(g1, g2):
+    """Two neighbouring glyphs can share a stem: the first's right stem overlaps the second's left stem."""
+    return overlap(stems(g1[0], g1[1], 1.), stems(g2[0], g2[1], 0.)) > .02
+
+
+def ligate(gs):
+    """Runs of joinable glyphs as ligatures ("lig", ((kind, type), ...), letters); other glyphs unchanged."""
+    out, run = [], [gs[0]] if gs else []
+    for g in gs[1:]:
+        if joinable(run[-1], g):
+            run.append(g)
+        else:
+            out.append(run)
+            run = [g]
+    if run:
+        out.append(run)
+    return [r[0] if len(r) == 1 else ("lig", tuple((k, t) for k, t, _ in r), sum(n for _, _, n in r)) for r in out]
+
+
+def morph_joins(m, K):
+    """Stem joins a ligature of morpheme m would make under mark set K."""
+    gs = element_glyphs(B.blocks_of_morph(m), K)
+    return sum(joinable(a, b) for a, b in zip(gs, gs[1:]))
+
+
+def word_glyphs(w, els, K, ligs=frozenset()):
+    """Glyphs of one word (elements els) under mark set K; morphemes in `ligs` with shared-stem ligatures."""
+    seq = []
+    if True:
+        morphs = [m for m, _ in PARSES.get(w, ((w, "root"),))]
+        chunks, cur = [], []
+        for e in els:
+            if e[0] == "|":
+                chunks.append(cur)
+                cur = []
+            else:
+                cur.append(e)
+        chunks.append(cur)
+        if ligs and len(chunks) == len(morphs):
+            for m, ch in zip(morphs, chunks):
+                gs = element_glyphs(ch, K)
+                seq += ligate(gs) if m in ligs or "*" in ligs else gs
+        else:
+            seq += element_glyphs(els, K)
+    return seq
+
+
+def derivative_text(K, ligs=frozenset()):
+    """Glyph sequence of the Doxo text under mark set K: per glyph (kind, type key, Latin letters), word ends.
+    Morphemes in `ligs` are written with shared-stem ligatures ("lig", parts, letters): still phonetic."""
+    seq, ends = [], []
+    for w, els in zip(WORDS, ELEMS):
+        seq += word_glyphs(w, els, K, ligs)
+        ends.append(len(seq))
+    return seq, ends
+
+
+TW_TURNED = [t for _, t in HR.line_transforms([[(0., 0.), (1., 1.)]])]   # rongorongo: 180 deg weighted 2
+TW_UPRIGHT = [1., 1.] + TW_TURNED[2:]                                     # read in one direction: 180 deg = 1
+FAST = HR._fast()
+
+
+def transformed(lines):
+    """The reader's six transforms of a glyph (order of human_reader.line_transforms)."""
+    return [t for t, _ in HR.line_transforms(lines)]
+
+
+DIST_CACHE = OrderedDict()                         # (glyph list id, canvas, sizes) -> (glyph list, D)
+DIST_CACHE_MB = float(os.environ.get("DIST_CACHE_MB", 1500))
+
+
+YF_OF = {}                                         # id(glyph list) -> letter height / box height (HR.Y_FRAC)
+
+
+class _yfrac:
+    """Set HR.Y_FRAC for a glyph list's reader calls (blocks on a zoned canvas), restored after."""
+    def __init__(self, glyphs):
+        self.v = YF_OF.get(id(glyphs), 1.)
+
+    def __enter__(self):
+        self.old, HR.Y_FRAC = HR.Y_FRAC, self.v
+
+    def __exit__(self, *a):
+        HR.Y_FRAC = self.old
+
+
+def reader_dists(glyphs, sizes, gw, gh):
+    """(6, n, n) float32 distances |desc(i) - desc(transform_t(j))| on a common gw x gh canvas: the reader's
+    confusion at any noise follows in closed form (reader_conf), so descriptors are computed once per size.
+    Cached (LRU, DIST_CACHE_MB) so reader tables and word scoring share them; descriptors of all glyphs and
+    transforms in one parallel Rust call (globasa_fast.reader_descs) when built."""
+    key = (id(glyphs), len(glyphs), float(gw), float(gh), hash(tuple(map(tuple, sizes))), YF_OF.get(id(glyphs), 1.))
+    hit = DIST_CACHE.get(key)
+    if hit is not None and hit[0] is glyphs:
+        DIST_CACHE.move_to_end(key)
+        return hit[1]
+    with _yfrac(glyphs):
+        D = _reader_dists(glyphs, sizes, gw, gh)
+    DIST_CACHE[key] = (glyphs, D)
+    while sum(v[1].nbytes for v in DIST_CACHE.values()) > DIST_CACHE_MB * 2 ** 20 and len(DIST_CACHE) > 1:
+        DIST_CACHE.popitem(last=False)
+    return D
+
+
+def _reader_dists(glyphs, sizes, gw, gh):
+    pr = HR._params()
+    if hasattr(FAST, "reader_descs"):
+        flat, d = FAST.reader_descs([HR._tuples(g) for g in glyphs], [(float(w), float(h)) for w, h in sizes],
+                                    float(gw), float(gh), pr, 6)
+        A = np.asarray(flat, np.float32).reshape(6, len(glyphs), d)
+        s2 = (A[0] * A[0]).sum(1)
+        return np.stack([np.sqrt(np.maximum(s2[:, None] + (A[t] * A[t]).sum(1)[None, :] - 2 * A[0] @ A[t].T, 0))
+                         for t in range(6)])
+    desc = lambda ls, w, h: np.asarray(FAST.reader_desc(HR._tuples(ls), float(w), float(h), float(gw), float(gh), pr),
+                                       np.float32)
+    S = np.stack([desc(g, w, h) for g, (w, h) in zip(glyphs, sizes)])
+    s2 = (S * S).sum(1)
+    tr = [transformed(g) for g in glyphs]
+    out = []
+    for t in range(6):
+        T = np.stack([desc(tg[t], w, h) for tg, (w, h) in zip(tr, sizes)])
+        d2 = s2[:, None] + (T * T).sum(1)[None, :] - 2 * S @ T.T
+        out.append(np.sqrt(np.maximum(d2, 0)))
+    return np.stack(out)
+
+
+def reader_conf(D, cx, noise, tw):
+    """human_reader.confusion from precomputed distances: M_ij = sum_t w_t Phi(-D_tij / (2 noise sqrt((cx_i +
+    cx_j) / 2))); diagonal zeroed."""
+    cx = np.asarray(cx, np.float32)
+    nz = 2 * noise * np.sqrt((cx[:, None] + cx[None, :]) / 2)
+    M = sum(w * scipy.special.ndtr(-D[t] / nz) for t, w in enumerate(tw) if w)
+    np.fill_diagonal(M, 0)
+    return M.astype(np.float64)
+
+
+def confusion_to_p(M, tw):
+    """Reader confusion (diagonal zeroed) -> P(j|i). Small misreads: P(j|i) ~ M_ij (the reader's union bound).
+    The weight of the right answer grows from 1 to the saturated pairwise value .5 x transform weights as the
+    row's confusion saturates, so at infinite noise every row is uniform (chance), not below chance."""
+    n = len(M)
+    c = .5 * sum(tw)
+    sat = np.clip(M.sum(1) / (c * max(n - 1, 1)), 0, 1)
+    self_w = 1 + (c - 1) * sat
+    den = self_w + M.sum(1)
+    P = M / den[:, None]
+    P[np.arange(n), np.arange(n)] = self_w / den
+    return P
+
+
+# ---- reader tables: per glyph type, info transmitted and P(correct) over effective size x noise
+READER_CACHE = os.environ.get("READER_CACHE", "1") == "1"
+READER_CACHE_DIR = os.path.join(HERE, "cache", "reader_tables")
+_CODE_HASH = None
+
+
+def _code_hash():
+    """Source of everything the tables depend on beyond their arguments: this file's reader-table functions, the
+    Python reader (human_reader.py) and the Rust reader / tables (reader.rs, crowd.rs)."""
+    global _CODE_HASH
+    if _CODE_HASH is None:
+        import hashlib
+        import inspect
+        h = hashlib.sha1()
+        for f in (reader_tables, _reader_tables, _reader_dists, reader_conf, confusion_to_p):
+            h.update(inspect.getsource(f).encode())
+        for path in (os.path.join(HERE, "human_reader.py"),
+                     os.path.join(ROOT, "rust", "globasa_fast", "src", "reader.rs"),
+                     os.path.join(ROOT, "rust", "globasa_fast", "src", "crowd.rs")):
+            if os.path.exists(path):
+                h.update(open(path, "rb").read())
+        _CODE_HASH = h.hexdigest()
+    return _CODE_HASH
+
+
+def reader_tables(glyphs, sizes, gw, gh, cx, prior, scale_grid, tw):
+    """glyphs at unit size; sizes/gw/gh are multiplied by each grid value. Returns info, pc: (len(grid), len(M), n).
+    Cached on disk (cache/reader_tables/<sha1>.npz, READER_CACHE=0 off) by all arguments, the reader's parameters
+    and noise, the noise grid and the source of the reader code, so a repeated layout or script costs nothing."""
+    if not READER_CACHE:
+        return _reader_tables(glyphs, sizes, gw, gh, cx, prior, scale_grid, tw)
+    with _yfrac(glyphs):
+        return _reader_tables_cached(glyphs, sizes, gw, gh, cx, prior, scale_grid, tw)
+
+
+def _reader_tables_cached(glyphs, sizes, gw, gh, cx, prior, scale_grid, tw):
+    import hashlib
+    h = hashlib.sha1()
+    h.update(json.dumps([[[[round(float(x), 6), round(float(y), 6)] for x, y in l] for l in g] for g in glyphs]).encode())
+    h.update(np.asarray(sizes, np.float64).tobytes())
+    for a in (gw, gh, cx, prior, scale_grid, tw, M_GRID, HR._params(), HR.HUMAN_NOISE):
+        h.update(np.asarray(a, np.float64).tobytes())
+    h.update(_code_hash().encode())
+    path = os.path.join(READER_CACHE_DIR, h.hexdigest() + ".npz")
+    if os.path.exists(path):
+        with np.load(path) as z:
+            return z["info"], z["pc"]
+    info, pc = _reader_tables(glyphs, sizes, gw, gh, cx, prior, scale_grid, tw)
+    os.makedirs(READER_CACHE_DIR, exist_ok=True)
+    tmp = path + f".{os.getpid()}.tmp.npz"
+    np.savez(tmp, info=info, pc=pc)
+    os.replace(tmp, path)                          # atomic: parallel runs never read a half-written file
+    return info, pc
+
+
+def _reader_tables(glyphs, sizes, gw, gh, cx, prior, scale_grid, tw):
+    n = len(glyphs)
+    info = np.zeros((len(scale_grid), len(M_GRID), n), np.float32)
+    pc = np.zeros_like(info)
+    q0 = np.asarray(prior, float) / np.sum(prior)
+    rust = hasattr(FAST, "info_tables")
+    if not rust and not getattr(reader_tables, "warned", False):
+        print("  (fallback: numpy reader tables, globasa_fast has no info_tables: rebuild the extension)", flush=True)
+        reader_tables.warned = True
+    for a, s in enumerate(scale_grid):
+        D = reader_dists(glyphs, [(w * s, h * s) for w, h in sizes], gw * s, gh * s)
+        if rust:                                   # same computation in Rust, rows in parallel (crowd.rs)
+            i_, p_ = FAST.info_tables(np.ascontiguousarray(D, np.float32), [float(c) for c in cx], list(map(float, tw)),
+                                      [float(HR.HUMAN_NOISE * m) for m in M_GRID], [float(v) for v in prior])
+            info[a], pc[a] = i_.reshape(len(M_GRID), n), p_.reshape(len(M_GRID), n)
+            continue
+        for b, m in enumerate(M_GRID):
+            M = reader_conf(D, cx, HR.HUMAN_NOISE * m, tw)
+            P = confusion_to_p(M, tw)
+            q = q0 @ P
+            with np.errstate(divide="ignore", invalid="ignore"):
+                info[a, b] = np.nansum(np.where(P > 0, P * np.log2(P / q[None]), 0), 1)
+            pc[a, b] = np.diag(P)
+    return info, pc
+
+
+def lookup(tab, grid, eff, m, types):
+    """Bilinear lookup in (log effective size, log noise multiplier) for arrays eff, m, types."""
+    ge, gm = np.log(grid), np.log(M_GRID)
+    fe = np.clip(np.interp(np.log(np.maximum(eff, 1e-6)), ge, np.arange(len(ge))), 0, len(ge) - 1.001)
+    fm = np.clip(np.interp(np.log(m), gm, np.arange(len(gm))), 0, len(gm) - 1.001)
+    i0, j0 = fe.astype(int), fm.astype(int)
+    u, v = fe - i0, fm - j0
+    return ((1 - u) * (1 - v) * tab[i0, j0, types] + u * (1 - v) * tab[i0 + 1, j0, types]
+            + (1 - u) * v * tab[i0, j0 + 1, types] + u * v * tab[i0 + 1, j0 + 1, types])
+
+
+def complexity(lines, w, h, ref=1.):
+    pen = max(1, int(round(TX.LATIN_STROKE * XH_EM * 128)))
+    ink = np.asarray(TE.draw(lines, False, w=int(round(w)), h=int(round(h)), pen=pen, m=12)) < 128
+    return TX.perimetric(ink) / ref if lines else 1.
+
+
+def amp_matrix(cx):
+    """Flanker weight A(cx_f) x similarity(cx_t, cx_f), (target, flanker)."""
+    cx = np.asarray(cx, float)
+    A = (1 + C50) * cx / (cx + C50)
+    return A[None, :] * 2. ** -np.abs(np.log2(cx[:, None] / cx[None, :]))
+
+
+def crit(phi):
+    return np.sqrt((B_RAD * phi) ** 2 + S_FOV_DEG ** 2), np.sqrt((B_TAN * phi) ** 2 + S_FOV_DEG ** 2)
+
+
+def edge(d, s):
+    return 1 / (1 + (d / s) ** EDGE_P)
+
+
+# ---- Latin: skeletons, complexity, calibration on Legge's trigram span
+LAT_SK = HR.latin_skeleton_lines(screen=16)        # (lines, w px, h px) at 16 px/em
+LAT_K = "abcdefghijklmnopqrstuvwxyz"
+LAT_REF_CX = float(np.mean([complexity(l, w * 8, h * 8) for l, w, h in LAT_SK]))
+LAT_CX = np.array([complexity(l, w * 8, h * 8, LAT_REF_CX) for l, w, h in LAT_SK])
+LAT_ADV = np.array([fnt.getlength(c) / 1000 for c in LAT_K])     # em
+LAT_GW, LAT_GH = max(w for _, w, _ in LAT_SK), max(h for _, _, h in LAT_SK)
+LAT_SIZES = [(w, h) for _, w, h in LAT_SK]
+LAT_GRID = EFF_GRID / 16                           # table scale factors relative to the 16 px/em skeletons
+lat_text = Counter(c for w in WORDS for c in w if c in LAT_K)
+LAT_PRIOR = np.array([lat_text[c] + .5 for c in LAT_K])
+print("Latin reader tables...", flush=True)
+LAT_INFO_U, LAT_PC_U = reader_tables([l for l, _, _ in LAT_SK], LAT_SIZES, LAT_GW, LAT_GH, LAT_CX,
+                                     np.ones(26), LAT_GRID, TW_UPRIGHT)
+LAT_INFO, LAT_PC = reader_tables([l for l, _, _ in LAT_SK], LAT_SIZES, LAT_GW, LAT_GH, LAT_CX, LAT_PRIOR, LAT_GRID,
+                                 TW_UPRIGHT)
+LAT_AMP = amp_matrix(LAT_CX)
+
+
+def trigram_bits(kappa, n=3000):
+    """Legge's visual span (bits over slots -6..6) of uniform Latin trigrams, monospaced, 1 deg x-height."""
+    ppem = LEGGE_XH_DEG / DEG_PER_PX / XH_EM
+    adv_deg = .602 * ppem * DEG_PER_PX                    # DejaVu Sans Mono advance: standard spacing
+    acc = Counter()
+    cnt = Counter()
+    for c in range(-LEGGE_SLOTS + 1, LEGGE_SLOTS):
+        T = rng.integers(0, 26, (n, 3))
+        for k in range(3):
+            slot = c + k - 1
+            phi = abs(slot) * adv_deg
+            s_r, _ = crit(phi)
+            L = np.zeros(n)
+            for k2 in range(3):
+                if k2 != k:
+                    L += edge(abs(k2 - k) * adv_deg, s_r) * LAT_AMP[T[:, k], T[:, k2]]
+            eff = np.full(n, ppem / (1 + phi / E2_DEG) / 16)
+            p = lookup(LAT_PC_U, LAT_GRID, eff, np.sqrt(1 + kappa * L), T[:, k])
+            acc[slot] += p.sum()
+            cnt[slot] += n
+    bits = {s: -.036996 + 4.6761 * acc[s] / cnt[s] for s in cnt}
+    return sum(bits.values()), bits
+
+
+# calibrations cached by the constants they depend on (RECALIBRATE=1 forces a rerun)
+CAL_FILE = os.path.join(OUT, "saccade_calibration.json")
+CAL_KEY = json.dumps([VIEW_CM, B_RAD, B_TAN, S_FOV_DEG, EDGE_P, C50, E2_DEG, LEGGE_BITS, LEGGE_SLOTS, LEGGE_XH_DEG,
+                      EXT_DEG, FLANK_K, FLANK_LINES, N_FIX, LATIN_PITCH, float(HR.HUMAN_NOISE), float(LAT_REF_CX),
+                      list(EFF_GRID), list(M_GRID)])
+_cal_all = json.load(open(CAL_FILE, encoding="utf8")) if os.path.exists(CAL_FILE) else {}
+_cal = {} if os.environ.get("RECALIBRATE") == "1" else _cal_all.get(CAL_KEY, {})
+lo, hi = 0., 50.
+b0, _ = trigram_bits(0.)
+print(f"Latin trigram span without crowding: {b0:.1f} bits (acuity only); Legge: {LEGGE_BITS}", flush=True)
+if b0 < LEGGE_BITS:
+    KAPPA = 0.
+    print("(fallback: acuity alone already below Legge's span; KAPPA = 0)", flush=True)
+elif "kappa" in _cal:
+    KAPPA = _cal["kappa"]
+    print(f"(KAPPA from {os.path.basename(CAL_FILE)})", flush=True)
+else:
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if trigram_bits(mid)[0] > LEGGE_BITS else (lo, mid)
+    KAPPA = (lo + hi) / 2
+CAL_BITS, CAL_SLOTS = trigram_bits(KAPPA)
+print(f"KAPPA {KAPPA:.3f}: trigram span {CAL_BITS:.1f} bits; per slot "
+      + " ".join(f"{s}:{v:.2f}" for s, v in sorted(CAL_SLOTS.items())), flush=True)
+
+
+# ---- one fixation model for any line of glyphs
+GAP_FRAC = None                                    # word gap seen if >= GAP_FRAC x critical spacing (calibrated)
+PREVIEW_LATIN = 15                                 # Latin word-length preview, letters right (McConkie & Rayner)
+FIX_SEED = 5
+ENV_CROWD = float(os.environ.get("ENV_CROWD", .25))   # word shape: share of crowding on the coarse outline (assumed)
+WORD_SAMPLES = 8                                   # misread samples per word for the word-identification criterion
+LEXICON = set(WORDS) | {w.strip().lower() for w in __import__("pandas").read_csv(
+    os.path.join(ROOT, "word-list.csv"), usecols=["Word"])["Word"].dropna().astype(str) if w.strip().isalpha()}
+
+
+import freq_blend
+BLEND = freq_blend.load()["weights"]
+
+
+class Decoder:
+    """Context resolves confusions (user, 2026-12-08). The reader decodes a misread word: among lexicon words of the
+    same glyph count, the MAP word under prior x reader likelihood, prod_k P(read_k | glyph_k) at each glyph's size and
+    noise cell. Prior: Witten-Bell bigram on the text's previous unit (taken as read right: it was fixated before),
+    backing off to a unigram that mixes the text's counts with a base distribution (freq_blend for Globasa, so words
+    absent from Doxo keep mass). All text counts are leave-one-out: the token being read is removed from its own
+    unigram and bigram counts, so the test text does not leak into its prior."""
+
+    def __init__(self, units, lex_types, base=None, env_of=None, env_conf=None):
+        self.env_of, self.env_conf = (None if env_of is None else np.asarray(env_of)), env_conf
+        self.units = list(units)
+        self.uni = Counter(self.units)
+        self.N = len(self.units)
+        self.big = Counter(zip(self.units, self.units[1:]))
+        self.prev_n = Counter(self.units[:-1])
+        self.n_follow = Counter(p for p, _ in self.big)
+        groups = {}
+        for w, t in lex_types.items():
+            groups.setdefault(len(t), []).append((w, t))
+        self.groups, self.where = {}, {}
+        for L, items in groups.items():
+            ws = [w for w, _ in items]
+            W = np.array([t for _, t in items], np.int64).reshape(len(items), L)
+            cnt = np.array([self.uni.get(w, 0) for w in ws], float)
+            if base:
+                p0 = np.array([base.get(w, 0.) for w in ws], float) + 1e-9
+            else:
+                p0 = np.ones(len(ws))
+            self.groups[L] = (ws, W, cnt, p0 / p0.sum() * (len(ws) / len(lex_types)))
+            self.where.update({w: (L, k) for k, w in enumerate(ws)})
+        self.fol = {}
+
+    def followers(self, prev, L):
+        key = (prev, L)
+        if key not in self.fol:
+            ws = self.groups[L][0]
+            ix = {w: k for k, w in enumerate(ws)}
+            ks = [(ix[w], c) for (p, w), c in self.big.items() if p == prev and w in ix] if prev in self.prev_n else []
+            self.fol[key] = (np.array([k for k, _ in ks], np.int64), np.array([c for _, c in ks], float))
+        return self.fol[key]
+
+    def log_prior(self, L, pos):
+        ws, W, cnt, p0 = self.groups[L]
+        true = self.units[pos]
+        cnt = cnt.copy()
+        k_true = self.where.get(true, (None, None))[1] if self.where.get(true, (None,))[0] == L else None
+        if k_true is not None:
+            cnt[k_true] -= 1
+        n = self.N - 1
+        p_uni = (cnt + n * p0) / (2 * n)
+        prev = self.units[pos - 1] if pos > 0 else None
+        if prev is not None and prev in self.prev_n:
+            ks, cs = self.followers(prev, L)
+            cs = cs.copy()
+            if k_true is not None:
+                cs[ks == k_true] -= 1
+            c_prev = self.prev_n[prev] - 1
+            lam = c_prev / (c_prev + self.n_follow[prev]) if c_prev > 0 else 0.
+            p = (1 - lam) * p_uni
+            if c_prev > 0:
+                np.add.at(p, ks, lam * np.maximum(cs, 0) / c_prev)
+        else:
+            p = p_uni
+        return np.log(np.maximum(p, 1e-300))
+
+    def decode(self, R, cells, conf, pos, E=None, env_cells=None):
+        """R: (samples, L) read glyph types -> decoded words (None if no lexicon word has L glyphs); with E (samples,
+        L) read envelope classes also the word-shape likelihood. Returns (letters + context, + word shape)."""
+        L = R.shape[1]
+        if L not in self.groups:
+            return [None] * len(R), [None] * len(R)
+        ws, W, _, _ = self.groups[L]
+        sc = self.log_prior(L, pos)[:, None] + np.zeros((1, len(R)))
+        for k, c in enumerate(cells):
+            P = conf(c)
+            sc += np.log(np.maximum(P[W[:, k][:, None], R[:, k][None, :]], 1e-300))
+        out = [ws[i] for i in sc.argmax(0)]
+        if E is None:
+            return out, out
+        EW = self.env_of[W]
+        for k, c in enumerate(env_cells):
+            P = self.env_conf(c)
+            sc += np.log(np.maximum(P[EW[:, k][:, None], E[:, k][None, :]], 1e-300))
+        return out, [ws[i] for i in sc.argmax(0)]
+
+
+def envelope_key(lines, zones, q=4):
+    """Coarse outline of a glyph: per zone (y0, y1) the x extent of its ink, quantised to 1/q (None: empty)."""
+    pts = [(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t) for l in lines for (x0, y0), (x1, y1) in zip(l, l[1:])
+           for t in np.linspace(0, 1, 9)] + [p for l in lines for p in l]
+    out = []
+    for z0, z1 in zones:
+        xs = [x for x, y in pts if z0 - 1e-6 <= y <= z1 + 1e-6]
+        out.append(None if not xs else (math.floor(min(xs) * q) / q, math.ceil(max(xs) * q) / q))
+    return tuple(out)
+
+
+def envelope_glyph(key, zones):
+    """Outline boxes of an envelope key (canvas units)."""
+    return [[(a, z0), (b, z0), (b, z1), (a, z1), (a, z0)] for (z0, z1), e in zip(zones, key) if e
+            for a, b in [(e[0], max(e[1], e[0] + .05))]]
+
+
+def envelope_alphabet(keys, widths, prior, gw, gh, grid, tw, zones):
+    """Envelope classes of glyph types (keys + width) -> (class of each type, conf over classes)."""
+    cls = sorted(set(zip(keys, widths)), key=repr)
+    ix = {c: i for i, c in enumerate(cls)}
+    env_of = np.array([ix[c] for c in zip(keys, widths)])
+    glyphs = [envelope_glyph(k, zones) for k, _ in cls]
+    sizes = [(gw * w_, gh) for _, w_ in cls]
+    cx = [complexity([[(x, y) for x, y in l] for l in g], 8 * gw * w_, 8 * gh, LAT_REF_CX) for g, (_, w_) in
+          zip(glyphs, cls)]
+    return env_of, make_conf([(glyphs, sizes, gw * max(widths), gh, cx, grid, tw)]), len(cls)
+
+
+def word_outcome(types, cells, spell, conf, lexicon, decoder=None, pos=None, env_cells=None):
+    """Shares of samples where a word's glyphs read as the word, another real word, or a non-word.
+    cells: per glyph (size index, noise index) of the reader tables; conf(cell) -> P(j|i) matrix."""
+    true = "".join(spell[t] for t in types)
+    ok = real = 0
+    draws = []                                     # all samples of a glyph at once (inverse CDF)
+    for t, c in zip(types, cells):
+        cum = np.cumsum(conf(c)[t])
+        draws.append(np.minimum(np.searchsorted(cum, rng.random(WORD_SAMPLES) * cum[-1], side="right"), len(cum) - 1))
+    for k in range(WORD_SAMPLES):
+        w = "".join(spell[d[k]] for d in draws)
+        ok += w == true
+        real += w != true and w in lexicon
+    out = [ok / WORD_SAMPLES, real / WORD_SAMPLES, 1 - (ok + real) / WORD_SAMPLES]
+    if decoder is not None:
+        E = None
+        if decoder.env_of is not None:             # word shape: envelope classes read with little crowding
+            E = []
+            for t, c in zip(types, env_cells):
+                cum = np.cumsum(decoder.env_conf(c)[decoder.env_of[t]])
+                E.append(np.minimum(np.searchsorted(cum, rng.random(WORD_SAMPLES) * cum[-1], side="right"),
+                                    len(cum) - 1))
+            E = np.stack(E, 1)
+        dec_l, dec_s = decoder.decode(np.stack(draws, 1), cells, conf, pos, E, env_cells)
+        unit = decoder.units[pos]
+        for dec in (dec_s, dec_l):
+            out += [sum(d == unit for d in dec) / WORD_SAMPLES,
+                    sum(d is not None and d != unit for d in dec) / WORD_SAMPLES]
+    return out
+
+
+def fixation_scores(x, wd, types, letters, info_t, pc_t, grid, size_px, amp, ends, pitch_px, eff_of,
+                    degrade=(1., 1.), spell=None, conf=None, lexicon=LEXICON, decoder=None):
+    """Mean over N_FIX fixations (word centres): bits, letters read and glyphs >= 80% correct, bits by degree;
+    with spell/conf also word identification (fixated word, next word as preview) and word-boundary preview.
+    x, wd: glyph centres / widths px; eff_of(size_px, phi) -> table scale; degrade = (acuity factor, noise
+    factor) for the robustness criterion."""
+    n = len(x)
+    words = np.random.default_rng(FIX_SEED).choice(np.arange(1, len(ends) - 1), size=min(N_FIX, len(ends) - 2),
+                                                   replace=False)        # same words for every layout and script
+    starts = np.concatenate([[0], ends[:-1]])
+    ctx = CF.context(MODEL, x, wd, types, ends, pitch_px, size_px, eff_of)   # flanker table (Rust when built)
+    L_all = CF.load(MODEL, ctx, amp, np.asarray(types))
+    acc = Counter()
+    prof = np.zeros(int(EXT_DEG))
+    ge, gm = np.log(grid), np.log(M_GRID)
+    for wi, r0, r1 in zip(words, ctx.offs[:-1], ctx.offs[1:]):
+        a, b = starts[wi], ends[wi] - 1
+        xf = (x[a] - wd[a] / 2 + x[b] + wd[b] / 2) / 2
+        idx = ctx.tok[r0:r1].astype(np.int64)
+        lo_ = int(idx[0]) if len(idx) else 0
+        phi = ctx.phi[r0:r1].astype(float)
+        L = L_all[r0:r1]                                # own-line Bouma flankers + neighbouring lines (crowd_fast)
+        eff = eff_of(size_px, phi) * degrade[0]
+        m = np.sqrt(1 + KAPPA * L) * degrade[1]
+        i_ = lookup(info_t, grid, eff, m, types[idx])
+        p_ = lookup(pc_t, grid, eff, m, types[idx])
+        acc["bits"] += i_.sum()
+        prof += np.bincount(np.minimum(phi, EXT_DEG - 1e-6).astype(int), i_, len(prof))
+        acc["letters"] += (p_ * letters[idx]).sum()
+        acc["glyphs_80"] += (p_ >= .8).sum()
+        ahead = 0.
+        for wj in range(wi + 1, min(wi + 12, len(ends) - 1)):  # letters ahead up to the first gap too small to see
+            ga, gb = ends[wj] - 1, ends[wj]                     # last glyph of word wj, first of the next
+            gap = (x[gb] - wd[gb] / 2) - (x[ga] + wd[ga] / 2)
+            phi_g = abs((x[gb] - wd[gb] / 2 + x[ga] + wd[ga] / 2) / 2 - xf) * DEG_PER_PX
+            if gap * DEG_PER_PX < GAP_FRAC * crit(phi_g)[0] / degrade[0]:
+                break
+            ahead += letters[starts[wj]:ends[wj]].sum()
+        acc["boundary_preview_letters"] += ahead
+        if spell is None:
+            continue
+        ci = np.clip(np.rint(np.interp(np.log(np.maximum(eff, 1e-6)), ge, np.arange(len(ge)))), 0, len(ge) - 1)
+        cj = np.clip(np.rint(np.interp(np.log(m), gm, np.arange(len(gm)))), 0, len(gm) - 1)
+        m_env = np.sqrt(1 + ENV_CROWD * KAPPA * L) * degrade[1]
+        cje = np.clip(np.rint(np.interp(np.log(m_env), gm, np.arange(len(gm)))), 0, len(gm) - 1)
+        for key, pos, (wa, wb) in (("fixated", wi, (a, b + 1)), ("next", wi + 1, (ends[wi], ends[wi + 1]))):
+            sel = np.arange(wa, wb) - lo_
+            sel = sel[(sel >= 0) & (sel < len(idx))]
+            if len(sel) < wb - wa:                     # word partly outside the span: no context decoding
+                continue
+            r = word_outcome(types[idx[sel]], list(zip(ci[sel].astype(int), cj[sel].astype(int))), spell, conf,
+                             lexicon, decoder, pos, list(zip(ci[sel].astype(int), cje[sel].astype(int))))
+            for k_, v in zip(("right", "other_word", "nonword", "ctx_right", "ctx_other_word", "ctx_letters_right",
+                              "ctx_letters_other_word"), r):
+                acc[f"{key}_{k_}"] += v
+    k = len(words)
+    out = {key: round(v / k, 4) for key, v in acc.items()}
+    out["bits_by_degree"] = [round(v, 2) for v in prof / k]
+    return out
+
+
+def degraded(score_fn):
+    """Robustness: bits per fixation with half the acuity (blur, older eyes) and with noise x 1.4 (low contrast)."""
+    return {"half_acuity_bits": score_fn(degrade=(.5, 1.))["bits"],
+            "low_contrast_bits": score_fn(degrade=(1., 1.4))["bits"]}
+
+
+# ---- confusion matrices on demand (word-identification sampling)
+CONF_CACHE = 12
+def make_conf(parts):
+    """parts: [(glyphs, sizes, gw, gh, cx, grid, tw)] alphabets laid out one after another (block-diagonal P);
+    returns conf((size index, noise index)) -> P(j|i), cached."""
+    cache = {}
+    n = sum(len(g) for g, *_ in parts)
+
+    def conf(cell):
+        if cell not in cache:
+            if len(cache) >= CONF_CACHE:                 # bounded: P is n x n float64 (35 MB at 2109 glyphs)
+                cache.pop(next(iter(cache)))
+            P = np.zeros((n, n))
+            o = 0
+            for pi, (glyphs, sizes, gw, gh, cx, grid, tw) in enumerate(parts):
+                k = len(glyphs)
+                s_ = grid[cell[0]]
+                D = reader_dists(glyphs, [(w * s_, h * s_) for w, h in sizes], gw * s_, gh * s_)   # cached
+                M = reader_conf(D, cx, HR.HUMAN_NOISE * M_GRID[cell[1]], tw)
+                P[o:o + k, o:o + k] = confusion_to_p(M, tw)
+                o += k
+            cache[cell] = P
+        return cache[cell]
+    return conf
+
+
+# ---- Latin text
+lat_ends = np.cumsum([len(w) for w in WORDS])
+LT = np.array([LAT_K.index(c) for w in WORDS for c in w])
+LAT_CONF = make_conf([([l for l, _, _ in LAT_SK], LAT_SIZES, LAT_GW, LAT_GH, LAT_CX, LAT_GRID, TW_UPRIGHT)])
+
+
+LAT_ZONES = [(0., 1 / 3), (1 / 3, 2 / 3), (2 / 3, 1.)]     # ascender, x-height, descender
+_asc, _desc = set("bdfhklt"), set("gjpqy")
+_wq = np.quantile(LAT_ADV, [1 / 3, 2 / 3])
+LAT_ENV_KEYS = [((0., 1.) if c in _asc else None, (0., 1.), (0., 1.) if c in _desc else None) for c in LAT_K]
+LAT_ENV_W = [float(.6 + .2 * int(np.searchsorted(_wq, a))) for a in LAT_ADV]   # narrow / normal / wide
+_lat_env, _lat_env_conf, _ = envelope_alphabet(LAT_ENV_KEYS, LAT_ENV_W, None, LAT_GW, LAT_GH, LAT_GRID, TW_UPRIGHT,
+                                               LAT_ZONES)
+LAT_DEC = Decoder(WORDS, {w: tuple(LAT_K.index(c) for c in w) for w in LEXICON if w and set(w) <= set(LAT_K)},
+                  BLEND, _lat_env, _lat_env_conf)
+
+
+def latin_scores(ppem, degrade=(1., 1.), words=False):
+    adv = LAT_ADV[LT] * ppem
+    gaps = np.zeros(len(LT))
+    gaps[lat_ends[:-1]] = SPACE_EM * ppem
+    left = np.cumsum(adv + gaps) - adv
+    x = left + adv / 2
+    return fixation_scores(x, adv, LT, np.ones(len(LT)), LAT_INFO, LAT_PC, LAT_GRID, ppem, LAT_AMP, lat_ends,
+                           LATIN_PITCH * ppem, lambda s, phi: s / (1 + phi / E2_DEG) / 16, degrade,
+                           list(LAT_K) if words else None, LAT_CONF, decoder=LAT_DEC if words else None)
+
+
+def line(r):
+    return (f"{r['bits']:6.1f} bits, {r['letters']:5.1f} letters, {r['glyphs_80']:4.1f} glyphs >= 80%"
+            + (f"; fixated word right {r['fixated_right']:.3f} / other word {r['fixated_other_word']:.4f}, "
+               f"next word right {r['next_right']:.3f} / other word {r['next_other_word']:.4f}, "
+               f"boundaries seen {r['boundary_preview_letters']:.1f} letters ahead" if "fixated_right" in r else "")
+            + (f"; in context: fixated {r['fixated_ctx_right']:.3f} (letters only {r['fixated_ctx_letters_right']:.3f})"
+               f", next {r['next_ctx_right']:.3f} ({r['next_ctx_letters_right']:.3f}), wrong word left "
+               f"{r['fixated_ctx_other_word']:.4f} / {r['next_ctx_other_word']:.4f}" if "fixated_ctx_right" in r else ""))
+
+
+res = {"method": "see header of print_script/saccade_info.py",
+       "constants": {"view_cm": VIEW_CM, "deg_per_px": DEG_PER_PX, "bouma_b_radial": B_RAD,
+                     "bouma_b_tangential": B_TAN, "foveal_critical_spacing_deg": S_FOV_DEG, "edge_power": EDGE_P,
+                     "complexity_c50": C50, "acuity_E2_deg": E2_DEG, "kappa": KAPPA, "n_fixations": N_FIX,
+                     "word_samples": WORD_SAMPLES},
+       "calibration": {"legge_bits": LEGGE_BITS, "model_bits": round(CAL_BITS, 2),
+                       "slot_bits": {int(s): round(v, 3) for s, v in sorted(CAL_SLOTS.items())},
+                       "acuity_only_bits": round(b0, 2)},
+       "latin": [], "derivative": []}
+if "gap_frac" in _cal and _cal.get("kappa") == KAPPA:
+    GAP_FRAC = _cal["gap_frac"]
+else:
+    lo, hi = 1e-3, 1.
+    for _ in range(25):
+        GAP_FRAC = math.sqrt(lo * hi)
+        lo, hi = (GAP_FRAC, hi) if latin_scores(16)["boundary_preview_letters"] > PREVIEW_LATIN else (lo, GAP_FRAC)
+    GAP_FRAC = math.sqrt(lo * hi)
+    _cal_all[CAL_KEY] = {"kappa": KAPPA, "gap_frac": GAP_FRAC}
+    with open(CAL_FILE, "w", encoding="utf8") as fh:
+        json.dump(_cal_all, fh, indent=1)
+res["constants"]["gap_fraction_of_critical_spacing"] = round(GAP_FRAC, 4)
+print(f"word gap seen at >= {GAP_FRAC:.3f} x critical spacing (Latin preview {PREVIEW_LATIN} letters at 16 px/em)",
+      flush=True)
+print("Globasa in Latin lowercase:", flush=True)
+for ppem in (LAT_LADDER if "latin" in SECTIONS else []):
+    r = latin_scores(ppem, words=True)
+    r.update(degraded(lambda degrade: latin_scores(ppem, degrade)))
+    res["latin"].append({"px_per_em": ppem, **r})
+    print(f"  {ppem:2} px/em: {line(r)}; half acuity {r['half_acuity_bits']:.1f}, low contrast "
+          f"{r['low_contrast_bits']:.1f}; bits by degree " + " ".join(f"{v:.1f}" for v in r["bits_by_degree"]),
+          flush=True)
+
+
+# ---- the derivative
+VOWEL_MARKS = {"i", "e", "o", "u"}
+
+
+def spell(key):
+    """Latin spelling of a block type (onset, marks): onset + medial + vowel + coda n / y / w."""
+    c, marks = key
+    on = "" if c == "∅" else c
+    if "zero" in marks:
+        return on
+    med = "".join(m[0] for m in marks if m.endswith("-") and m != "-n")
+    v = next((m for m in marks if m in VOWEL_MARKS or m in ("ay", "aw")), "a")
+    return on + med + v + ("n" if "-n" in marks else "")
+
+
+def block_glyph(key, h, scale):
+    """Lines of a block type (onset letter + marks) on the block canvas, in canvas units."""
+    c, marks = key
+    z = zone(h, scale)
+    rows = 1 + 2 * z
+    u, wl = block_w(key), LET_W.get(c, 1.)
+    tr = lambda ls: [[(x * wl / u, (y + z) / rows) for x, y in l] for l in ls]
+    out = tr(LET[c])
+    if SIGNS:
+        v = next((m for m in marks if m in ("i", "e", "o", "u", "zero")), "a")
+        return out + tr(HS.sign_lines(SIGNS[0].get(v), SIGNS[1] if "-n" in marks else None, ASPECT * wl))
+    for mk in marks:
+        if mk in SIDE_MED and SIDE_CFG[0]:
+            out += [[((wl + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H + z) / rows) for x, y in l]
+                    for l in SIDE_MED[mk]]
+        else:
+            out += tr(place(*MARKS[mk], h, scale, 0))
+    return out
+
+
+DER_CACHE = {}
+
+
+def lig_width(parts):
+    return sum(RWF if k == "coda" else block_w(t) for k, t in parts)
+
+
+def lig_glyph(parts, h, scale):
+    """Shared-stem ligature: the parts' own glyphs (with their marks) side by side with no bearing between them;
+    where a right stem meets the next left stem the second stem is dropped (drawn once). Canvas units of the
+    ligature (x over its whole width)."""
+    z = zone(h, scale)
+    rows = 1 + 2 * z
+    tot, off, out, prev = lig_width(parts), 0., [], None
+    for k, t in parts:
+        u = RWF if k == "coda" else block_w(t)
+        ls = [[(x, (y + z) / rows) for x, y in l] for l in CODA[t]] if k == "coda" else block_glyph(t, h, scale)
+        if prev is not None:                                 # trim this part's left-stem pieces covered by the shared stem
+            cover = [((a0 + z) / rows, (a1 + z) / rows) for a0, a1 in stems(*prev, 1.)]
+            kept = []
+            for l in ls:
+                for p0, p1 in zip(l, l[1:]):
+                    if abs(p0[0]) < .02 and abs(p1[0]) < .02 and abs(p1[1] - p0[1]) > .02:
+                        lo, hi = sorted((p0[1], p1[1]))
+                        pieces = [(lo, hi)]
+                        for c0, c1 in cover:
+                            pieces = [q for a_, b_ in pieces for q in ((a_, min(b_, c0)), (max(a_, c1), b_))
+                                      if q[1] - q[0] > .01]
+                        kept += [[(0., q0), (0., q1)] for q0, q1 in pieces]
+                    else:
+                        kept.append([p0, p1])
+            ls = kept
+        out += [[((off + x * u) / tot, y) for x, y in l] for l in ls]
+        off += u
+        prev = (k, t)
+    return out
+
+
+def derivative_tables(config, marks_spec, h, scale, ligs=()):
+    """Types, reader tables, complexity, flanker weights and spelling of a mark layout (cached by layout)."""
+    SIDE_CFG[0] = config.endswith("side medials")
+    key = (config, tuple(sorted(marks_spec.items())), scale, tuple(sorted(ligs)))   # geometry size-free
+    if key in DER_CACHE:
+        return DER_CACHE[key]
+    K = CONFIGS[config]
+    seq, ends = derivative_text(K, frozenset(ligs))
+    stypes = sorted({t for kind, t, _ in seq if kind == "lig"})
+    blocks = Counter(t for kind, t, _ in seq if kind == "full")
+    codas = Counter(t for kind, t, _ in seq if kind == "coda")
+    btypes, ctypes = sorted(blocks), sorted(codas)
+    z = zone(h, scale)
+    gh_rel = 1 + 2 * z
+    glyphs = [block_glyph(t, h, scale) for t in btypes]
+    unit_h = 16 * EM_PER_H                                 # tables at h = 12.48 px, scaled by the grid
+    w_u = unit_h * ASPECT
+    ref_h = 16 * EM_PER_H * 8                              # complexity at Latin's drawing scale (8 px per px)
+    bws = [block_w(t) for t in btypes]
+    # glyphs are in canvas fractions: drawn as they are on the ref_h x gh_rel canvas (a former y x gh_rel stretched
+    # letters by gh_rel^2 and clipped them, so a taller blank zone lowered complexity and crowding)
+    cx_b = [complexity(g, ref_h * ASPECT * u_, ref_h * gh_rel, LAT_REF_CX) for g, u_ in zip(glyphs, bws)]
+    grid = np.geomspace(2.5, 1.05 * max(H_LADDER) / EM_PER_H, N_SIZES) / 16
+    sg = [lig_glyph(t, h, scale) for t in stypes]
+    lw = [lig_width(t) for t in stypes]
+    cx_b += [complexity(g, ref_h * ASPECT * u, ref_h * gh_rel, LAT_REF_CX) for g, u in zip(sg, lw)]
+    scount = Counter(t for kind, t, _ in seq if kind == "lig")
+    gw_b = w_u * max([1.] + lw + bws)
+    b_part = (glyphs + sg, [(w_u * u_, unit_h * gh_rel) for u_ in bws] + [(w_u * u, unit_h * gh_rel) for u in lw],
+              gw_b, unit_h * gh_rel, cx_b, grid, TW_TURNED)
+    YF_OF[id(b_part[0])] = 1. / gh_rel                    # the reader measures in letter heights, not canvas units
+    info_b, pc_b = reader_tables(*b_part[:5], [blocks[t] for t in btypes] + [scount[t] for t in stypes], grid,
+                                 TW_TURNED)
+    cg = [CODA[c] for c in ctypes]
+    cx_c = [complexity(g, ref_h * ASPECT * RWF, ref_h, LAT_REF_CX) for g in cg]
+    c_part = (cg, [(w_u * RWF, unit_h)] * len(cg), w_u * RWF, unit_h, cx_c, grid, TW_TURNED)
+    info_c, pc_c = reader_tables(*c_part[:5], [codas[t] for t in ctypes], grid, TW_TURNED)
+    n_s = len(btypes) + len(stypes)
+    tidx = {("full", t): i for i, t in enumerate(btypes)} | {("lig", t): len(btypes) + i for i, t in enumerate(stypes)} \
+        | {("coda", t): n_s + i for i, t in enumerate(ctypes)}
+    types = np.array([tidx[(kind, t)] for kind, t, _ in seq])
+    cx = np.array(cx_b + cx_c)
+    sp = [spell(t) for t in btypes] + ["".join(t_ if k == "coda" else spell(t_) for k, t_ in t) for t in stypes] \
+        + list(ctypes)
+    wf = np.array(bws + lw + [RWF] * len(ctypes))
+    bad = sum("".join(sp[t] for t in types[s_:e_]) != w for s_, e_, w in zip(np.r_[0, ends[:-1]], ends, WORDS))
+    if bad:
+        print(f"  (spelling check: {bad} of {len(WORDS)} words do not round-trip under {config})", flush=True)
+    out = {"ends": np.array(ends), "types": types, "letters": np.array([l for _, _, l in seq], float),
+           "wf": wf, "info": np.concatenate([info_b, info_c], 2), "n_ligs": len(stypes),
+           "pc": np.concatenate([pc_b, pc_c], 2), "cx": cx, "amp": amp_matrix(cx), "grid": grid,
+           "btypes": btypes, "ctypes": ctypes, "z": z, "spell": sp, "conf": make_conf([b_part, c_part]),
+           "tidx": tidx, "K": K, "ligs": frozenset(ligs), "parts": (b_part, c_part)}
+    DER_CACHE[key] = out
+    return out
+
+
+def derivative_decoder(T):
+    """Context + word-shape decoder of a derivative layout (built once per tables, on first word scoring)."""
+    if "decoder" not in T:
+        lex = {}
+        for w in LEXICON:
+            if not set(w) <= ALLOWED:
+                continue
+            try:
+                gl = word_glyphs(w, B.word_elements(w, PARSES)[0], T["K"], T["ligs"])
+            except Exception:                      # a lexicon word the block grammar cannot segment
+                continue
+            ts = [T["tidx"].get((kind, t)) for kind, t, _ in gl]
+            if ts and None not in ts:
+                lex[w] = tuple(ts)
+        (bg, bsz, *_), (cg, csz, *_) = T["parts"]
+        z = T["z"]
+        rows = 1 + 2 * z
+        zones = [(0., z / rows), (z / rows, (1 + z) / rows), ((1 + z) / rows, 1.)]
+        coda_canvas = [[[(x, (y + z) / rows) for x, y in l] for l in g] for g in cg]
+        keys = [envelope_key(g, zones) for g in bg] + [envelope_key(g, zones) for g in coda_canvas]
+        widths = list(np.round(T["wf"], 3))
+        prior = np.bincount(T["types"], minlength=len(keys))
+        env_of, env_conf, n_env = envelope_alphabet(keys, widths, prior, bsz[0][0], bsz[0][1], T["grid"], TW_TURNED,
+                                                    zones)
+        T["decoder"] = Decoder(WORDS, lex, BLEND, env_of, env_conf)
+        T["n_envelopes"] = n_env
+    return T["decoder"]
+
+
+FAST_CTX = {}                                       # crowd_fast contexts by geometry (token widths, bearing, pitch)
+FAST_CTX_MAX = 6
+
+
+def fast_ctx(T, h, x, wd, pitch_px, eff_of, key):
+    if key not in FAST_CTX:
+        if len(FAST_CTX) >= FAST_CTX_MAX:
+            FAST_CTX.pop(next(iter(FAST_CTX)))
+        FAST_CTX[key] = CF.context(MODEL, x, wd, T["types"], T["ends"], pitch_px, h, eff_of)
+    return FAST_CTX[key]
+
+
+def derivative_scores(T, h, bearing_em, pitch_em, info=None, amp=None, degrade=(1., 1.), words=False, fast=False):
+    """fast: crowd_fast scorer (bits, letters, glyphs >= 80% only; geometry cached), for screening and search."""
+    em = h / EM_PER_H
+    w = h * ASPECT
+    wd = w * T["wf"][T["types"]]
+    adv = wd + bearing_em * em + .1 * em                   # .1 em: the bearing used by the mark optimiser layout
+    gaps = np.zeros(len(wd))
+    gaps[T["ends"][:-1]] = SPACE_EM * em
+    left = np.cumsum(adv + gaps) - adv
+    x = left + wd / 2
+    unit_h = 16 * EM_PER_H
+    eff_of = lambda s, phi: s / (1 + phi / E2_DEG) / unit_h
+    if fast and not words:
+        key = (h, bearing_em, pitch_em, T["wf"][T["types"]].tobytes(), T["ends"].tobytes())
+        ctx = fast_ctx(T, h, x, wd, pitch_em * em, eff_of, key)
+        return CF.score(MODEL, ctx, T["amp"] if amp is None else amp,
+                        T["info"] if info is None else info, T["pc"], T["grid"], T["letters"], degrade, T["types"])
+    return fixation_scores(x, wd, T["types"], T["letters"], T["info"] if info is None else info, T["pc"], T["grid"],
+                           h, T["amp"] if amp is None else amp, T["ends"], pitch_em * em,
+                           lambda s, phi: s / (1 + phi / E2_DEG) / unit_h, degrade,
+                           T["spell"] if words else None, T["conf"], decoder=derivative_decoder(T) if words else None)
+
+
+eng_doxo_ratio = sum(len(re.findall(r"[A-Za-z][A-Za-z'’-]*", re.sub(r"<[^>]+>", " ", seg)))
+                     for seg in re.findall(r'xml:lang="en">\s*<seg>(.*?)</seg>', tmx, re.S)) / sum(
+    len(w.replace("-", "")) for w in B.WORD_RE.findall(glb))         # English words per Globasa letter (Doxo)
+TIE_EPS, TIE_TOP = .02, 3                          # word-misread tie-breaker among layouts within 2% of the best
+MARKS = {}
+best_by_h = {}
+print("Derivative (letter height h px; layouts = feasible mark_optimizer rows):", flush=True)
+rows_by_layout = {}
+for r in MARK_ROWS:
+    if SIGNS and (r["config"] != "vowels + -n" or any(k[0] == r["config"] and k[3] == r["h"] for k in rows_by_layout)):
+        continue                                           # signs: one layout per size (marks unused)
+    rows_by_layout.setdefault((r["config"], r["side"], r["scale"], r["h"]), r)
+spec_of = lambda r: {mk: (s.split()[0], tuple(s.split()[1].split("-"))) for mk, s in r["marks"].items()}
+for h in H_LADDER:
+    near = min({x[3] for x in rows_by_layout}, key=lambda v: abs(v - h))
+    scored = []
+    for r in (r for (_, _, _, hh), r in rows_by_layout.items() if hh == near):
+        MARKS.clear()
+        MARKS.update(spec_of(r))
+        T = derivative_tables(r["config"], r["marks"], h, r["scale"])
+        if os.environ.get("DEBUG_T"):
+            print(f"  DEBUG z {T['z']:.3f}: info mean {float(np.mean(T['info'])):.4f}, cx mean {float(np.mean(T['cx'])):.3f}, "
+                  f"amp mean {float(np.mean(T['amp'])):.3f}", flush=True)
+        for be in BEARINGS:
+            sc = derivative_scores(T, h, be, r["line_pitch_em"], fast=FAST_SCREEN)
+            row = {"h": h, "px_per_em": round(h / EM_PER_H, 1), "config": r["config"], "side": r["side"],
+                   "scale": r["scale"], "marks": r["marks"], "extra_bearing_em": be,
+                   "line_pitch_em": r["line_pitch_em"], **sc}
+            res["derivative"].append(row)
+            scored.append((row, r, T))
+    scored.sort(key=lambda t: -t[0]["bits"])
+    top = scored[0][0]["bits"]
+    ties = [t for t in scored if t[0]["bits"] >= (1 - TIE_EPS) * top][:TIE_TOP]
+    for row, r, T in ties:
+        MARKS.clear()
+        MARKS.update(spec_of(r))
+        wsc = derivative_scores(T, h, row["extra_bearing_em"], row["line_pitch_em"], words=True)
+        if FAST_SCREEN:
+            row["fast_bits"] = row["bits"]
+        row.update({k: v for k, v in wsc.items() if FAST_SCREEN or k not in row
+                    or k.startswith(("fixated", "next", "boundary"))})
+    row, r, T = min(ties, key=lambda t: (t[0]["fixated_ctx_other_word"] + t[0]["next_ctx_other_word"],
+                                         -t[0]["bits"]))      # real-word misreads context cannot repair
+    MARKS.clear()
+    MARKS.update(spec_of(r))
+    row.update(degraded(lambda degrade: derivative_scores(T, h, row["extra_bearing_em"], row["line_pitch_em"],
+                                                          degrade=degrade)))
+    row["chosen"] = True
+    best_by_h[h] = (row, spec_of(r), T)
+    print(f"  h {h:2} ({row['px_per_em']} px/em): {line(row)}; half acuity {row['half_acuity_bits']:.1f}, low "
+          f"contrast {row['low_contrast_bits']:.1f} | {row['config']}, {row['side']}, x{row['scale']}, bearing "
+          f"+{row['extra_bearing_em']} em ({len(ties)} layouts within {TIE_EPS:.0%})", flush=True)
+
+
+# ---- shared-stem ligatures (user, 2026-12-08: the script stays phonetic; ligatures simplify common morphemes)
+# Inside a chosen morpheme, neighbouring glyphs whose right and left stems overlap are joined into one glyph with
+# that stem drawn once: one stroke and one inter-glyph bearing fewer per join, every letter still visible with its
+# marks. Morphemes ranked by blended probability (freq_blend: Doxo + Esperanto + Tatoeba, so Doxo story words do
+# not win by topic; morpheme probability = sum over the words whose parse contains it) x joins. K = "*": every
+# joinable pair in every morpheme (cursive-like upper case). The reader learns each ligature as its own glyph, so
+# confusion between ligatures and with single blocks is in the model.
+LIG_KS = [0, 20, 50, 100, "*"]
+LIG_HS = [h for h in (16, 13, 11) if h in H_LADDER]
+import freq_blend
+BLEND = freq_blend.load()["weights"]
+morph_p = Counter()
+for w_, p_ in BLEND.items():
+    for m, _ in PARSES.get(w_, ((w_, "root"),)):
+        morph_p[m] += p_
+res["ligatures"] = []
+for h in (LIG_HS if "ligatures" in SECTIONS else []):
+    row, spec, T0 = best_by_h[h]
+    MARKS.clear()
+    MARKS.update(spec)
+    K = CONFIGS[row["config"]]
+    ranked = sorted(((p_ * j, m) for m, p_ in morph_p.items() if m.isalpha() and set(m) <= ALLOWED
+                     for j in [morph_joins(m, K)] if j), reverse=True)
+    for k in LIG_KS:
+        ligs = ["*"] if k == "*" else [m for _, m in ranked[:k]]
+        T = derivative_tables(row["config"], row["marks"], h, row["scale"], ligs)
+        sc = derivative_scores(T, h, row["extra_bearing_em"], row["line_pitch_em"], words=True)
+        em_line = (ASPECT * EM_PER_H * T["wf"][T["types"]] + .1 + row["extra_bearing_em"]).sum() \
+            + SPACE_EM * (len(WORDS) - 1)
+        nb = len(T["btypes"])
+        lig_tok = int(((T["types"] >= nb) & (T["types"] < nb + T["n_ligs"])).sum())
+        out = {"h": h, "k": k, "ligature_types": T["n_ligs"], "ligature_tokens": lig_tok,
+               "morphemes": ligs[:k] if k != "*" else "*",
+               "mean_complexity": round(float(T["cx"][T["types"]].mean()), 3),
+               "em_per_letter": round(float(em_line / T["letters"].sum()), 4),
+               "english_words_per_fixation": round(float(sc["letters"] * eng_doxo_ratio), 3), **sc}
+        res["ligatures"].append(out)
+        print(f"  ligatures h {h} K {k!s:>3} ({T['n_ligs']} types, {lig_tok} tokens): {line(sc)}; "
+              f"{out['em_per_letter']:.3f} em per letter, complexity {out['mean_complexity']:.2f}", flush=True)
+    print("  top morphemes:", " ".join(m for _, m in ranked[:30]), flush=True)
+
+
+if "reference" not in SECTIONS:                   # no Classical / logographic references, no summary
+    with open(os.path.join(OUT, f"saccade_info{TAG}.json"), "w", encoding="utf8") as fh:
+        json.dump(res, fh, ensure_ascii=False, indent=1)
+    print(f"wrote out/saccade_info{TAG}.json (sections {','.join(sorted(SECTIONS))})", flush=True)
+    sys.exit(0)
+
+
+# ---- Classical Chinese reference (user goal: compete with Classical Chinese in information density)
+# Text: Daodejing, received (Wang Bi) edition from zh.wikisource, commentary lines dropped; content currency: English
+# words of James Legge's 1891 translation (Project Gutenberg #216), with and without his parenthetical insertions;
+# Globasa content via the English side of the same Doxo passages. Glyphs: Noto Sans CJK TC skeletons, full-width,
+# line pitch 1.7 em, read upright; fixations land on characters (no spaces); a misread character is always another
+# character, so there is no non-word signal and no word-boundary preview.
+CC_DIR = os.path.join(HERE, "cache", "classical_chinese")
+CC_FONT = ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 3)
+CC_PITCH = 1.7
+CC_LADDER = [24, 20, 18, 16, 14, 12]
+CC_PUNCT = set("，。；：、？！「」『』《》（）﹑")
+
+
+def daodejing_text():
+    out, in_chapter = [], False
+    for ln in open(os.path.join(CC_DIR, "wangbi_raw.txt"), encoding="utf8"):
+        ln = ln.strip()
+        if ln.startswith("="):                       # only the 81 chapter sections (no postfaces, no glosses)
+            in_chapter = bool(re.fullmatch(r"==[^=]*章==", ln))
+            continue
+        if not in_chapter or not ln or ln[0] in ":{|*}[　":
+            continue
+        out.append(re.sub(r"\{\{.*?\}\}|\[\[.*?\]\]|-\{|\}-", "", ln))
+    return "".join(ch for ch in "".join(out) if "\u4e00" <= ch <= "\u9fff" or ch in CC_PUNCT)
+
+
+def legge_words():
+    t = open(os.path.join(CC_DIR, "legge_daodejing.txt"), encoding="utf8").read()
+    t = t[t.index("PART 1."):t.index("*** END OF THE PROJECT")]
+    t = re.sub(r"\bCh\.\s*\d+\.|\bPART\s+[0-9I]+\.|^\s*\d+\.", " ", t, flags=re.M)
+    words = lambda x: len(re.findall(r"[A-Za-z][A-Za-z'’-]*", x))
+    return words(t), words(re.sub(r"\([^)]*\)", " ", t))
+
+
+def cc_skeletons(chars, px=64, screen=16):
+    """Thinned skeletons of Han characters, cached on disk (cache/cc_skeletons_<hash>.json: font, size, chars)."""
+    import hashlib
+    h_ = hashlib.sha1(json.dumps([CC_FONT[0], CC_FONT[1], px, screen, list(chars)]).encode()).hexdigest()[:16]
+    path = os.path.join(HERE, "cache", f"cc_skeletons_{h_}.json")
+    if os.path.exists(path):
+        return [([[tuple(p) for p in l] for l in ls], w, h) for ls, w, h in json.load(open(path, encoding="utf8"))]
+    out = _cc_skeletons(chars, px, screen)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf8") as fh:
+        json.dump(out, fh)
+    return out
+
+
+def _cc_skeletons(chars, px=64, screen=16):
+    import pixel_lib as PL
+    from PIL import Image, ImageDraw
+    f = ImageFont.truetype(CC_FONT[0], px, index=CC_FONT[1])
+    asc, desc = f.getmetrics()
+    out = []
+    for ch in chars:
+        im = Image.new("L", (px, asc + desc), 0)
+        ImageDraw.Draw(im).text((0, 0), ch, fill=255, font=f)
+        out.append((PL.skeleton_lines(PL.zhang_suen(np.asarray(im) > 127)), screen, (asc + desc) * screen / px))
+    return out
+
+
+def cc_scores(ppem, degrade=(1., 1.), words=False):
+    adv = np.full(len(CT), float(ppem))
+    x = np.cumsum(adv) - adv / 2
+    return fixation_scores(x, adv, CT, CC_LETTERS, CC_INFO, CC_PC, CC_GRID, ppem, CC_AMP, CC_ENDS,
+                           CC_PITCH * ppem, lambda s, phi: s / (1 + phi / E2_DEG) / 16, degrade,
+                           CC_TYPES if words else None, CC_CONF, set(CC_TYPES), decoder=CC_DEC if words else None)
+
+
+cc_text = daodejing_text()
+CC_TYPES = sorted(set(cc_text))
+cc_count = Counter(cc_text)
+n_han = sum(n for ch, n in cc_count.items() if ch not in CC_PUNCT)
+eng_legge, eng_legge_bare = legge_words()
+eng_doxo = sum(len(re.findall(r"[A-Za-z][A-Za-z'’-]*", re.sub(r"<[^>]+>", " ", seg)))
+               for seg in re.findall(r'xml:lang="en">\s*<seg>(.*?)</seg>', tmx, re.S))
+glb_letters_all = sum(len(w.replace("-", "")) for w in B.WORD_RE.findall(glb))
+print(f"Classical Chinese: Daodejing {n_han} characters ({len(CC_TYPES)} glyph types incl. punctuation); Legge "
+      f"{eng_legge} English words ({eng_legge_bare} without his parentheses): {eng_legge / n_han:.2f}-"
+      f"{eng_legge_bare / n_han:.2f} words per character. Globasa: {glb_letters_all / eng_doxo:.2f} letters per "
+      f"English word (Doxo)", flush=True)
+CC_SK = cc_skeletons(CC_TYPES)
+CC_CX = np.array([complexity(l, w * 8, h * 8, LAT_REF_CX) for l, w, h in CC_SK])
+cc_prior = np.array([cc_count[c] for c in CC_TYPES], float)
+print(f"  Han complexity {np.average(CC_CX, weights=cc_prior):.2f} x Latin lowercase (token-weighted); reader "
+      f"tables for {len(CC_TYPES)} glyphs...", flush=True)
+CC_GRID = np.geomspace(2.5, 1.05 * max(CC_LADDER), N_SIZES) / 16
+cc_part = ([l for l, _, _ in CC_SK], [(w, h) for _, w, h in CC_SK], 16., max(h for _, _, h in CC_SK), CC_CX,
+           CC_GRID, TW_UPRIGHT)
+CC_INFO, CC_PC = reader_tables(*cc_part[:5], cc_prior, CC_GRID, TW_UPRIGHT)
+CC_CONF = make_conf([cc_part])
+CC_AMP = amp_matrix(CC_CX)
+CC_DEC = Decoder(list(cc_text), {c: (i,) for i, c in enumerate(CC_TYPES)})   # character bigram; square: no shape
+CT = np.array([CC_TYPES.index(c) for c in cc_text])
+CC_LETTERS = np.array([0. if c in CC_PUNCT else 1. for c in cc_text])
+CC_ENDS = np.arange(1, len(CT) + 1)
+res["classical_chinese"] = {"characters": n_han, "glyph_types": len(CC_TYPES),
+                            "complexity_vs_latin": round(float(np.average(CC_CX, weights=cc_prior)), 3),
+                            "english_words_per_character": [round(eng_legge_bare / n_han, 3),
+                                                            round(eng_legge / n_han, 3)],
+                            "globasa_letters_per_english_word": round(glb_letters_all / eng_doxo, 3),
+                            "line_pitch_em": CC_PITCH, "ladder": []}
+for ppem in CC_LADDER:
+    r = cc_scores(ppem, words=True)
+    r.update(degraded(lambda degrade: cc_scores(ppem, degrade)))
+    res["classical_chinese"]["ladder"].append({"px_per_em": ppem, **r})
+    print(f"  {ppem:2} px/em: {r['bits']:6.1f} bits, {r['letters']:5.1f} characters, {r['glyphs_80']:4.1f} glyphs "
+          f">= 80%; fixated character right {r['fixated_right']:.3f}, next {r['next_right']:.3f}; half acuity "
+          f"{r['half_acuity_bits']:.1f}, low contrast {r['low_contrast_bits']:.1f}", flush=True)
+
+
+# ---- logographic Globasa (user: how much can a phonetic script beat the compactness of logograms, same language)
+# One Han character per Globasa morpheme (LexiliAsel parses; unparsed words are one root), assigned by frequency
+# rank: the n-th most frequent Doxo morpheme gets the n-th most frequent character of a Classical corpus (Daodejing,
+# Analects, Mencius, Zhuangzi from zh.wikisource), so frequent morphemes get the simple frequent characters, as in
+# Chinese. Same reader, crowding, fonts and pitch as the Classical Chinese reference; written without spaces (as
+# Chinese) or with a quarter-em word space (keeps word-boundary preview). Content = Globasa letters of each morpheme.
+LOGO_SPACE_EM = .25
+WIKI_MARKUP = re.compile(r"\{\{.*?\}\}|<[^>]+>|'{3}.*?'{3}|\[\[.*?\]\]")
+
+
+def classical_char_ranking():
+    c = Counter(ch for ch in cc_text if ch not in CC_PUNCT)
+    folder = os.path.join(CC_DIR, "corpus")
+    for f in sorted(os.listdir(folder)):
+        for ln in open(os.path.join(folder, f), encoding="utf8"):
+            ln = ln.strip()
+            if not ln or ln[0] in "{|}*<[=:":
+                continue
+            c.update(ch for ch in WIKI_MARKUP.sub("", ln) if "一" <= ch <= "鿿")
+    return [ch for ch, _ in c.most_common()]
+
+
+morph_seq = [[m for m, _ in PARSES.get(w, ((w, "root"),))] for w in WORDS]
+morph_count = Counter(m for ms in morph_seq for m in ms)
+MORPHS = [m for m, _ in sorted(morph_count.items(), key=lambda kv: (-kv[1], kv[0]))]
+HAN = classical_char_ranking()
+assert len(HAN) >= len(MORPHS), f"{len(HAN)} characters for {len(MORPHS)} morphemes"
+LOGO_SK = cc_skeletons(HAN[:len(MORPHS)])
+LOGO_CX = np.array([complexity(l, w * 8, h * 8, LAT_REF_CX) for l, w, h in LOGO_SK])
+mprior = np.array([morph_count[m] for m in MORPHS], float)
+print(f"Logographic Globasa: {len(MORPHS)} morphemes -> the {len(MORPHS)} most frequent of {len(HAN)} Classical "
+      f"characters; complexity {np.average(LOGO_CX, weights=mprior):.2f} x Latin (token-weighted); reader tables...",
+      flush=True)
+LOGO_GRID = CC_GRID
+logo_part = ([l for l, _, _ in LOGO_SK], [(w, h) for _, w, h in LOGO_SK], 16., max(h for _, _, h in LOGO_SK),
+             LOGO_CX, LOGO_GRID, TW_UPRIGHT)
+LOGO_INFO, LOGO_PC = reader_tables(*logo_part[:5], mprior, LOGO_GRID, TW_UPRIGHT)
+LOGO_CONF = make_conf([logo_part])
+LOGO_AMP = amp_matrix(LOGO_CX)
+mi = {m: i for i, m in enumerate(MORPHS)}
+LG = np.array([mi[m] for ms in morph_seq for m in ms])
+LOGO_LETTERS = np.array([len(MORPHS[t]) for t in LG], float)
+LOGO_ENDS = np.cumsum([len(ms) for ms in morph_seq])
+LOGO_DEC = Decoder(WORDS, {w: tuple(mi[m] for m, _ in PARSES.get(w, ((w, "root"),))) for w in LEXICON
+                           if all(m in mi for m, _ in PARSES.get(w, ((w, "root"),)))}, BLEND)  # square: no shape
+
+
+def logo_scores(ppem, spaced, degrade=(1., 1.), words=False):
+    adv = np.full(len(LG), float(ppem))
+    gaps = np.zeros(len(LG))
+    if spaced:
+        gaps[LOGO_ENDS[:-1]] = LOGO_SPACE_EM * ppem
+    left = np.cumsum(adv + gaps) - adv
+    x = left + adv / 2
+    return fixation_scores(x, adv, LG, LOGO_LETTERS, LOGO_INFO, LOGO_PC, LOGO_GRID, ppem, LOGO_AMP, LOGO_ENDS,
+                           CC_PITCH * ppem, lambda s, phi: s / (1 + phi / E2_DEG) / 16, degrade,
+                           MORPHS if words else None, LOGO_CONF, decoder=LOGO_DEC if words else None)
+
+
+res["logographic_globasa"] = {"morphemes": len(MORPHS), "classical_characters": len(HAN),
+                              "complexity_vs_latin": round(float(np.average(LOGO_CX, weights=mprior)), 3),
+                              "space_em": LOGO_SPACE_EM, "no_spaces": [], "spaced": []}
+for spaced in (False, True):
+    for ppem in CC_LADDER:
+        r = logo_scores(ppem, spaced, words=True)
+        r.update(degraded(lambda degrade: logo_scores(ppem, spaced, degrade)))
+        res["logographic_globasa"]["spaced" if spaced else "no_spaces"].append({"px_per_em": ppem, **r})
+        print(f"  {'spaced' if spaced else 'no spaces'} {ppem:2} px/em: {line(r)}; half acuity "
+              f"{r['half_acuity_bits']:.1f}, low contrast {r['low_contrast_bits']:.1f}", flush=True)
+
+
+def plateau(rows, size_key, val="letters"):
+    """Plateau of content read per fixation (letters / characters x accuracy) and the smallest size reaching 95%:
+    bits stay flat while only partial information about many glyphs remains (Classical Chinese 24 -> 12 px/em)."""
+    top = max(r[val] for r in rows)
+    ok = sorted((r[size_key] for r in rows if r[val] >= .95 * top))
+    return top, ok[0] if ok else None
+
+
+def at_plateau(rows, size, key="px_per_em"):
+    return min(rows, key=lambda r: abs(r[key] - size))
+
+
+lat_top, lat_cps = plateau(res["latin"], "px_per_em")
+der_rows = [best_by_h[h][0] for h in H_LADDER]
+der_top, der_cps = plateau(der_rows, "px_per_em")
+la, de = at_plateau(res["latin"], lat_cps), at_plateau(der_rows, der_cps)
+CRIT = ["bits", "letters", "glyphs_80", "fixated_right", "fixated_other_word", "next_right", "next_other_word", "fixated_ctx_right",
+        "fixated_ctx_letters_right", "fixated_ctx_other_word", "next_ctx_right", "next_ctx_letters_right", "next_ctx_other_word",
+        "boundary_preview_letters", "half_acuity_bits", "low_contrast_bits"]
+cc_rows = res["classical_chinese"]["ladder"]
+cc_top, cc_cps = plateau(cc_rows, "px_per_em")
+cc_ = at_plateau(cc_rows, cc_cps)
+w_per_glb_letter = eng_doxo / glb_letters_all
+w_per_char = (eng_legge_bare / n_han, eng_legge / n_han)
+content = {
+    "latin": {"px_per_em": la["px_per_em"],
+              "english_words_per_fixation": round(float(la["letters"] * w_per_glb_letter), 2)},
+    "derivative": {"px_per_em": de["px_per_em"],
+                   "english_words_per_fixation": round(float(de["letters"] * w_per_glb_letter), 2)},
+    "classical_chinese": {"px_per_em": cc_["px_per_em"],
+                          "english_words_per_fixation": [round(float(cc_["letters"] * v), 2) for v in w_per_char]}}
+m16 = {"latin": at_plateau(res["latin"], 16), "derivative": at_plateau(der_rows, 16),
+       "classical_chinese": at_plateau(cc_rows, 16)}
+for k, r in m16.items():
+    v = [r["letters"] * u for u in w_per_char] if k == "classical_chinese" else [r["letters"] * w_per_glb_letter]
+    content[k]["at_16_px_per_em"] = {"px_per_em": r["px_per_em"], "bits": r["bits"],
+                                     "english_words_per_fixation": [round(float(u), 2) for u in v]}
+for variant in ("no_spaces", "spaced"):
+    rows_ = res["logographic_globasa"][variant]
+    top_, cps_ = plateau(rows_, "px_per_em")
+    r_ = at_plateau(rows_, cps_)
+    em_per_letter = (len(LG) + (LOGO_SPACE_EM * (len(WORDS) - 1) if variant == "spaced" else 0)) / LOGO_LETTERS.sum()
+    r16 = at_plateau(rows_, 16)
+    content[f"logographic_globasa_{variant}"] = {
+        "px_per_em": cps_, "english_words_per_fixation": round(float(r_["letters"] * w_per_glb_letter), 2),
+        "px2_per_english_word": round(float(em_per_letter * cps_ ** 2 * CC_PITCH / w_per_glb_letter), 1),
+        "at_16_px_per_em": {"px_per_em": r16["px_per_em"], "bits": r16["bits"],
+                            "english_words_per_fixation": [round(float(r16["letters"] * w_per_glb_letter), 2)]},
+        **{k: r_.get(k) for k in CRIT}}
+# language vs script: Globasa morphemes per English word (LexiliAsel parses), the ceiling of a one-glyph-per-
+# morpheme Globasa script read like Classical Chinese characters (same characters per fixation)
+glb_morphs = sum(len(PARSES.get(w, ((w, "root"),))) for w in WORDS)
+morph_per_eng = glb_morphs / len(WORDS) * len(B.WORD_RE.findall(glb)) / eng_doxo   # per word x words per Eng word
+content["globasa_morpheme_script_ceiling"] = {
+    "globasa_morphemes_per_english_word": round(morph_per_eng, 3),
+    "classical_chinese_characters_per_english_word": [round(n_han / eng_legge, 3), round(n_han / eng_legge_bare, 3)],
+    "english_words_per_fixation_at_cc_glyph_rate": round(float(cc_["letters"] / morph_per_eng), 2)}
+# page area per English word at each script's 95% size (px^2): advance x line pitch
+lat_em_per_letter = (sum(LAT_ADV[LT]) + SPACE_EM * (len(WORDS) - 1)) / len(LT)
+content["latin"]["px2_per_english_word"] = round(float(lat_em_per_letter) * lat_cps ** 2 * LATIN_PITCH / w_per_glb_letter, 1)
+hb = best_by_h[min(best_by_h, key=lambda h: abs(h / EM_PER_H - der_cps))]
+Tb = hb[2]
+em_b = hb[0]["h"] / EM_PER_H
+der_em = ((ASPECT * EM_PER_H * Tb["wf"][Tb["types"]]).sum() + (.1 + hb[0]["extra_bearing_em"])
+          * len(Tb["types"]) + SPACE_EM * (len(WORDS) - 1))
+content["derivative"]["px2_per_english_word"] = round(float(der_em) / glb_letters_all * em_b ** 2 * hb[0]["line_pitch_em"]
+                                                      / w_per_glb_letter, 1)
+content["classical_chinese"]["px2_per_english_word"] = [round(cc_cps ** 2 * CC_PITCH / v, 1) for v in w_per_char]
+res["summary"] = {"content_in_english_words": content, "classical_chinese_plateau_characters": cc_top,
+                  "classical_chinese_95pct_px_per_em": cc_cps, "latin_plateau_letters": lat_top,
+                  "latin_95pct_px_per_em": lat_cps,
+                  "derivative_plateau_letters": der_top, "derivative_95pct_px_per_em": der_cps,
+                  "at_95pct_size": {k: {"latin": la[k], "derivative": de[k], "classical_chinese": cc_.get(k)}
+                                    for k in CRIT},
+                  "best_by_h": der_rows}
+print(f"Plateau (content read): Latin {lat_top:.1f} letters/fixation (95% from {lat_cps} px/em), derivative "
+      f"{der_top:.1f} "
+      f"(95% from {der_cps} px/em), Classical Chinese {cc_top:.1f} characters (95% from {cc_cps} px/em). At those "
+      f"sizes, Latin vs derivative:", flush=True)
+for k in CRIT:
+    print(f"  {k:26} {la[k]:9.4f} {de[k]:9.4f}  (Classical Chinese {cc_.get(k, float('nan')):9.4f})", flush=True)
+print("Content in English-word units (Classical Chinese: without / with Legge's parentheses):", flush=True)
+for k, v in content.items():
+    print(f"  {k:18} {v}", flush=True)
+
+# ---- which letters to simplify: gain when one letter's complexity drops 15% (at the chosen layout near 13 px)
+if GRAD:
+    h = 13 if 13 in best_by_h else H_LADDER[len(H_LADDER) // 2]
+    row, spec, T = best_by_h[h]
+    MARKS.clear()
+    MARKS.update(spec)
+    base = derivative_scores(T, h, row["extra_bearing_em"], row["line_pitch_em"])["bits"]
+    grad = {}
+    nb = len(T["btypes"])
+    lm = np.log(M_GRID)
+    for c in sorted(LET):
+        sel = [i for i, (cc, _) in enumerate(T["btypes"]) if cc == c] + \
+              [nb + i for i, cc in enumerate(T["ctypes"]) if cc == c]
+        if not sel:
+            continue
+        cx2 = T["cx"].copy()
+        cx2[sel] *= .85
+        # own reader noise ~ sqrt(complexity) (Pelli): info at noise m becomes the old info at m x sqrt(.85)
+        info2 = T["info"].copy()
+        for i in sel:
+            for a in range(info2.shape[0]):
+                info2[a, :, i] = np.interp(lm + .5 * math.log(.85), lm, T["info"][a, :, i])
+        amp2 = amp_matrix(cx2)
+        crowd = derivative_scores(T, h, row["extra_bearing_em"], row["line_pitch_em"], amp=amp2)["bits"]
+        both = derivative_scores(T, h, row["extra_bearing_em"], row["line_pitch_em"], info=info2, amp=amp2)["bits"]
+        grad[c] = {"bits_gain_total": round(both - base, 3), "of_which_crowding": round(crowd - base, 3)}
+        print(f"  simplify {c}: +{both - base:.3f} bits/fixation (crowding share {crowd - base:+.3f})", flush=True)
+    res["simplify_gain_15pct"] = {"h": h, "base_bits": round(base, 2), "letters": grad}
+
+with open(os.path.join(OUT, f"saccade_info{TAG}.json"), "w", encoding="utf8") as fh:
+    json.dump(res, fh, ensure_ascii=False, indent=1)
+print(f"wrote out/saccade_info{TAG}.json", flush=True)

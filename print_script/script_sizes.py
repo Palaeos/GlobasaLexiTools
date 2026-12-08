@@ -25,7 +25,7 @@ import glyph_lib as GL
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 LATIN_PX = 16
-SIZES = range(8, 41)
+SIZES = range(8, 57)
 SETS = {
     "Latin": (C.FONTS["Latin"][0], "abcdefghijklmnopqrstuvwxyz"),
     "Latin caps": (C.FONTS["Latin"][0], "ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
@@ -33,6 +33,16 @@ SETS = {
     "Katakana": (C.FONTS["Kana"][0], "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン"),
     "Hangul": (C.FONTS["Hangul"][0], "가나다라마바사아자차카타파하고노도로모보소오조초코토포호구누두루무부수우주추쿠투푸후한국어글"),
 }
+# most frequent Hanzi and Devanagari aksharas of the parallel Doxo texts (script_complexity.py); 50 units each
+# to match the size of the Kana and Hangul sets, and 200 Hanzi to show how a larger inventory raises the size
+_units = os.path.join(OUT, "script_units.json")
+if os.path.exists(_units):
+    _u = json.load(open(_units, encoding="utf8"))
+    SETS["Hanzi (50)"] = ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "".join(_u["Hanzi (zh)"][:50]))
+    SETS["Hanzi (200)"] = ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "".join(_u["Hanzi (zh)"][:200]))
+    SETS["Devanagari (50)"] = ("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf", _u["Devanagari"][:50])
+else:
+    print("(fallback: out/script_units.json missing; run script_complexity.py first for Hanzi and Devanagari)")
 EYE_SIGMA = .6                 # optical blur of the eye in screen pixels (the viewing condition)
 # at a glance (user: letters should look different at a glance): a brief or parafoveal look keeps only
 # coarse shape. Letter identification uses a band near 3 cycles per letter (Solomon & Pelli 1994); the

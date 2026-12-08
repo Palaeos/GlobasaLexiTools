@@ -1,6 +1,8 @@
 # Corpus statistics for the Globasa print script under the block grammar (print_script/blockgram.py).
 # Sources: Doxo_passages.tmx (all Globasa running text, sources weighted evenly, Pilpil ji Karote as
-# one, as in shorthand_word_stats.py) and word-list.csv (every lowercase entry once).
+# one, as in shorthand_word_stats.py) blended with an Esperanto-based estimate to make up for the small corpus
+# (freq_blend.py: Tekstaro ranks through TranslationEpo, share chosen by leave-one-source-out prediction), and
+# word-list.csv (every lowercase entry once).
 # Per slot: symbol rates (occurrences per block of text) and the misreading cost FL(x, y): the share of
 # word mass that would become another real word if x and y looked alike in that slot (token text and
 # lexicon mixed 50/50, like ERR_LEXICON_SHARE in shorthand_optimizer.py).
@@ -38,10 +40,15 @@ for tu in TU_RE.findall(tmx):
         words_by_source["Pilpil" if source.startswith("Pilpil") else source] += \
             B.WORD_RE.findall(TAG_RE.sub(" ", seg[1]).lower())
 del tmx
-tokens = collections.Counter()
+doxo_tokens = collections.Counter()
 for ws in words_by_source.values():
     for w in ws:
-        tokens[w] += 1 / len(ws)
+        doxo_tokens[w] += 1 / len(ws)
+# running-text weights: Doxo blended with the Esperanto (Tekstaro) estimate, mixing share chosen by
+# leave-one-source-out prediction (freq_blend.py), to make up for the small size of Doxo
+import freq_blend
+BLEND = freq_blend.load()
+tokens = collections.Counter(BLEND["weights"])
 
 with open(os.path.join(B.ROOT, "word-list.csv"), encoding="utf-8") as fh:
     lexicon = collections.Counter(r["Word"] for r in csv.DictReader(fh)
@@ -111,7 +118,8 @@ def entropy(c):
 
 
 stats = {
-    "sources": f"Doxo_passages.tmx, {len(words_by_source)} sources weighted evenly; word-list.csv "
+    "sources": f"Doxo_passages.tmx, {len(words_by_source)} sources weighted evenly, blended with the Esperanto "
+               f"(Tekstaro) estimate at share {BLEND['lambda']} (freq_blend.py); word-list.csv "
                f"{len(lexicon)} lowercase entries; misreading = {1 - LEXICON_SHARE:.0%} text + "
                f"{LEXICON_SHARE:.0%} lexicon",
     "rates_per_block": {s: dict(rates[s].most_common()) for s in SLOTS},
