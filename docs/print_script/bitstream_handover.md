@@ -333,3 +333,5 @@ A crowded form can't be written, so a slot's bits are its capacity. `feature_par
   4. The rest of "Do all 5": pixel-observer cross-check, sign size/position, joint letters + signs, word-level confusions.
   5. Contextual alternates by the typesetter.
   6. Tejameskri v2 reproducibility test in the node frame.
+
+- **User idea for the next session (2026-12-09):** the anusvara (-n) mark goes in its own slot away from the vowel marks, like the reduced coda slot but much thinner, with little whitespace. The slot is held open for -n alone. Score it against the headline -n sign on the fixed reader.
