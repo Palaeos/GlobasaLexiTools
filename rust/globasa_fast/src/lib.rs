@@ -9,6 +9,7 @@ mod align;
 mod code_search;
 mod crowd;
 mod gestalt;
+mod kin_contacts;
 mod mst;
 mod pair_search;
 mod reader;
@@ -33,5 +34,6 @@ fn globasa_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(crowd::info_tables, m)?)?;
     m.add_function(wrap_pyfunction!(crowd::crowd_context, m)?)?;
     m.add_class::<pair_search::PairProblem>()?;
+    m.add_function(wrap_pyfunction!(kin_contacts::triple_touch, m)?)?;
     Ok(())
 }
