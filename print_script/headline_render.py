@@ -116,6 +116,15 @@ if os.environ.get("CODA_CODE"):                       # reduced codas as fragmen
                             for c, frag in _cc.get("codas", {}).items()}
 
 
+# N_SLOT=bar|caret|stem|dot (user 2026-12-09: -n is a thin MARK in the coda slot): without a medial the mark overlaps the
+# block's right side (zero extra advance, .6 x the coda width, coda zone y .55..1); with a medial it is drawn in the
+# normal coda slot after the medial. Unset: the -n dot on the headline (what the saccade runs score by default).
+N_SLOT = os.environ.get("N_SLOT")
+N_DOT_W = float(os.environ.get("N_DOT_W", .15))
+N_SHAPES = {"stem": [[(.5, .4), (.5, 1.)]], "bar": [[(0., .78), (1., .78)]], "caret": [[(0., 1.), (.5, .55), (1., 1.)]],
+            "dot": [[(.5, .78)]]}
+
+
 def blocks_of(word, parses):
     """Morphemes of a word, each a list of units: (letter, vowel or None, medial, n, reduced coda that follows)."""
     els = B.word_elements(word, parses)[0]
@@ -141,7 +150,8 @@ CODAS = {}
 def unit_lines(u, letters):
     """(width in letter heights, polylines in letter heights, y down from the headline; roof (x0, x1) or None)."""
     c, v, med, n, coda = u
-    lift = bool(med) and bool(coda) and MED_LIFT            # medial + reduced coda: the coda pushes the medial up
+    n_dot = bool(n) and bool(N_SLOT)                        # -n drawn in the coda position (N_SLOT=dot)
+    lift = bool(med) and (bool(coda) or n_dot) and MED_LIFT  # medial + coda / -n dot: the coda pushes the medial up (stacked)
     if c.startswith("coda:"):
         w, ls = CODAS[c[5:]]
         return w, [list(l) for l in ls], None
@@ -152,7 +162,7 @@ def unit_lines(u, letters):
         x0 = w + float(os.environ.get("MED_GAP", FP.SLOT_SEP if os.environ.get("CODE_ASSIGN") else .08))
         # pushed: the coda takes the slot, the medial rises above it (SLOT_SEP clear of the coda's top) and may
         # overlap the vowel-marker band; the block then ends at the letter (the coda follows in the slot)
-        top = min(yy for l in CODAS[coda][1] for _, yy in l) if lift else 0.
+        top = (min(yy for l in N_SHAPES[N_SLOT] for _, yy in l) if n_dot else min(yy for l in CODAS[coda][1] for _, yy in l)) if lift else 0.
         push = max(0., MED_H - (top - FP.SLOT_SEP)) if lift else 0.
         out += [[(x0 + x * MED_W * .76, y * MED_H - push) for x, y in l] for l in MED[med]]
         width = w if lift else x0 + MED_W * .76              # the slot's real right edge (gap included)
@@ -180,7 +190,22 @@ def unit_lines(u, letters):
                 c = x0 + CARET_W / 2 if left else x1 - CARET_W / 2
                 out.append([(x0, y)] * (not left) + [(c - CARET_W / 2, y), (c, y - TICK), (c + CARET_W / 2, y)]
                            + [(x1, y)] * left)
-    if n:
+    if n and N_SLOT:
+        # user 2026-12-09: -n is a thin mark (dot) in the coda position; with a medial the medial is stacked above it
+        # (same column, pushed up above); without one it takes a narrow coda slot (N_DOT_W letter widths) or, with
+        # N_OVERLAP=1, no extra advance (over the block's right side)
+        if med:
+            xs = w + float(os.environ.get("MED_GAP", FP.SLOT_SEP if os.environ.get("CODE_ASSIGN") else .08))
+            cw = MED_W * .76                               # the medial's column
+            out += [[(xs + x * cw, yy) for x, yy in l] for l in N_SHAPES[N_SLOT]]
+        elif os.environ.get("N_OVERLAP") == "1":
+            tw = .6 * w * (5 / 9)
+            out += [[(w - tw + x * tw, yy) for x, yy in l] for l in N_SHAPES[N_SLOT]]
+        else:
+            cw = N_DOT_W * w
+            out += [[(w + .02 + x * cw, yy) for x, yy in l] for l in N_SHAPES[N_SLOT]]
+            width = w + .02 + cw
+    elif n:
         out.append([(w * N_X, y)])                          # a 1-point line: drawn as a dot, on the line
     return width, out, None
 
@@ -240,10 +265,25 @@ def render(text, letters, h, st, width_px, pitch_em):
     return img.resize((int(width_px + 2 * margin), H), Image.LANCZOS)
 
 
+if os.environ.get("ONLY_LAST") == "1":                    # interim sheets: the feature-code set only (v2 / QAP columns dropped)
+    SETS = {k: SETS[k] for k in list(SETS)[-1:]}
 text = FS["doxo_passage"]()
 f = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", 15)
 h = PPEM * DG.EM_PER_H
 rows_img = []
+LAT_PPEM = float(os.environ.get("LATIN_PPEM", PPEM))       # Latin at the size where it is equally legible (interim_render.py)
+LAT_NOTE = os.environ.get("LATIN_NOTE", "same px/em")
+n_words = len(text.split())
+
+
+def ink_area(im):
+    """Text-block area (px^2) per 100 words at this size: line width x the height of the inked rows (line pitch in)."""
+    import numpy as np
+    a = np.asarray(im) < 200
+    rows = np.flatnonzero(a.any(1))
+    return WPX * (rows[-1] - rows[0] + 1) / n_words * 100
+
+
 for style in ("line", "mincho"):
     st = FS["STYLES"][style]
     cols = []
@@ -251,15 +291,19 @@ for style in ("line", "mincho"):
         CODAS.clear()
         CODAS.update(SET_CODAS[name])
         im = render(text, letters, h, st, WPX, PITCH)
-        c = Image.new("L", (im.width, im.height + 22), 255)
+        cols.append((im, f"{style}: {name}, vowels on an implicit headline", ink_area(im)))
+    lat = FS["render_latin"](" ".join(text.split()), LAT_PPEM, FS["LATIN_FONT"][style], WPX)
+    cols.append((lat, f"Latin x{LAT_PPEM / PPEM:.2f} ({LAT_PPEM:.1f} px/em; {LAT_NOTE})", ink_area(lat)))
+    lat_area = cols[-1][2]
+    cc = []
+    for im, title, ar in cols:
+        c = Image.new("L", (max(im.width, 470), im.height + 44), 255)
         c.paste(im, (0, 22))
-        ImageDraw.Draw(c).text((4, 3), f"{style}: {name}, vowels on an implicit headline", fill=0, font=f)
-        cols.append(c)
-    lat = FS["render_latin"](" ".join(text.split()), PPEM, FS["LATIN_FONT"][style], WPX)
-    c = Image.new("L", (lat.width, lat.height + 22), 255)
-    c.paste(lat, (0, 22))
-    ImageDraw.Draw(c).text((4, 3), "Latin (same px/em)", fill=0, font=f)
-    cols.append(c)
+        d_ = ImageDraw.Draw(c)
+        d_.text((4, 3), title, fill=0, font=f)
+        d_.text((4, im.height + 24), f"ink area {ar / 1000:.1f}k px2 per 100 words; x{ar / lat_area:.2f} of Latin", fill=0, font=f)
+        cc.append(c)
+    cols = cc
     W = sum(c.width for c in cols) + 20 * len(cols)
     row = Image.new("L", (W, max(c.height for c in cols)), 255)
     x = 0
@@ -275,3 +319,57 @@ for r in rows_img:
 out = os.path.join(HERE, "out", "fonts", f"headline{os.environ['QAP_TAG']}{os.environ.get('OUT_TAG', '')}.png")
 sheet.save(out)
 print("wrote", out, sheet.size)
+
+
+# ---- key sheet (KEY_OUT=path.png): onsets with Latin labels, vowel marks on one onset, medials, codas, -n with and
+# without a medial, example blocks; at the sample's scale (PPEM). KEY_STAGE labels the set (never a v2 name).
+if os.environ.get("KEY_OUT"):
+    name = list(SETS)[-1]
+    letters = SETS[name]
+    CODAS.clear()
+    CODAS.update(SET_CODAS[name])
+    st = FS["STYLES"]["line"]
+    ok = set(letters) | set("aeiou")
+    onset = "k" if "k" in letters else next(c for c in letters if c != "∅")
+    GROUPS = [
+        ("onsets (+ a)", [(c + "a" if c != "∅" else "a") for c in letters]),
+        (f"vowel marks on {onset}", [onset + v for v in "aieou"] + ["tre" if "t" in letters else onset + "r"]),
+        ("medials (slot right of the onset)", [onset + m + "a" for m in "rlyw"]),
+        ("codas (slot right of the vowel)", [onset + "a" + c for c in "lrms"]),
+        ("medial stacked above a coda (coda pushes the medial up)", [onset + "r" + "al", onset + "yam", onset + "was", onset + "lar"]),
+        ("-n: a dot in the coda position, without / with a medial (stacked)", [onset + "an", onset + "ran", "ban", "bran"]),
+        ("example blocks", ["kran", "tre", "bon", "kal", "nur", "sim"]),
+    ]
+    wcell, hh = int(h * 3.3), None
+    rows = []
+    for title, words in GROUPS:
+        cells = []
+        for w in words:
+            if not set(w) <= ok:
+                continue
+            im = render(w, letters, h, st, wcell, PITCH)
+            c = Image.new("L", (max(im.width, 70), im.height + 24), 255)
+            c.paste(im, (0, 0))
+            ImageDraw.Draw(c).text((6, im.height + 4), w if w != "a" or title != "onsets (+ a)" else "a", fill=0, font=f)
+            cells.append(c)
+        per_row = 10
+        for k0 in range(0, len(cells), per_row):
+            chunk = cells[k0:k0 + per_row]
+            rw = Image.new("L", (max(760, sum(c.width for c in chunk) + 8 * len(chunk) + 8), max(c.height for c in chunk) + 24), 255)
+            if k0 == 0:
+                ImageDraw.Draw(rw).text((6, 2), title, fill=0, font=f)
+            x = 8
+            for c in chunk:
+                rw.paste(c, (x, 24))
+                x += c.width + 8
+            rows.append(rw)
+    stage = os.environ.get("KEY_STAGE", os.environ["QAP_TAG"])
+    head = f"Key: letter set {stage}; drawn at {PPEM:g} px/em (same scale as the sample); Latin spelling under each block"
+    sheet = Image.new("L", (max(r.width for r in rows), sum(r.height for r in rows) + 30), 255)
+    ImageDraw.Draw(sheet).text((6, 4), head, fill=0, font=f)
+    y = 30
+    for r in rows:
+        sheet.paste(r, (0, y))
+        y += r.height
+    sheet.save(os.environ["KEY_OUT"])
+    print("wrote key", os.environ["KEY_OUT"], sheet.size)
