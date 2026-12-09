@@ -101,6 +101,8 @@ class _Model:
 
 
 MODEL = _Model()
+INNER_CROWD = os.environ.get("INNER_CROWD", "0") == "1"   # within-glyph crowding between parts (Hangul section header)
+INNER_TAB = None                                         # per-type part pairs of the glyph set being scored
 
 
 
@@ -198,6 +200,10 @@ SIDE_MED_W = float(os.environ.get("SIDE_MED_W", .35))
 SIDE_MED_H = 1.89 / 4.11
 SIDE_MED = {"r-": [[(.15, 1.), (.85, 0.)]], "l-": [[(.15, 0.), (.85, 1.)]], "y-": [[(0., 1.), (.5, 0.), (1., 1.)]],
             "w-": [[(.5 + .5 * math.cos(t), .5 + .5 * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 13)]]}
+# SIDE_MED_SET (2026-12-09, user: medials have restricted options): shared = two shapes only, r = y (rising tick) and
+# l = w (ring): slot_entropy.py finds r/y and l/w never in competition in the lexicon (the word decides); hand = above
+if os.environ.get("SIDE_MED_SET") == "shared":
+    SIDE_MED["y-"], SIDE_MED["l-"] = SIDE_MED["r-"], SIDE_MED["w-"]
 CONFIGS = dict(CONFIGS)
 CONFIGS["vowels + -n + side medials"] = CONFIGS["vowels + -n"] + list(SIDE_MED)
 
@@ -230,6 +236,17 @@ qap = json.load(open(os.path.join(OUT, f"tejameskri_v3_qap{os.environ.get('QAP_T
 LET = ({c: [[tuple(p) for p in l] for l in ls] for c, ls in qap["lines"].items()} if "lines" in qap   # bitstream sets
        else {c: shape_lines(n) for c, n in qap["assignment"].items()})
 CODA = {c: f["lines"] for c, f in qap["coda"]["forms"].items()}
+# -n in the coda slot (user, 2026-12-09: "-n goes in the coda slot, but much thinner when the block has no medial").
+# N_CODA=1: a block's final -n is a coda glyph instead of a mark; it never shares the slot with l r m s (a block has
+# one final). Shape (own choice): one vertical stem over the coda zone (y .4..1, as the l r m s codas), the fewest
+# strokes of the coda alphabet; distinct from every coda by whole strokes, not fine features. -m / -n may sit at that
+# minimum: no word of the word list relies on a -m / -n contrast (slot_entropy.py; user rule). Widths, as fractions of
+# the coda width RWF: N_THIN_W without a medial, N_MED_W with one (outer-loop variables scored by saccades).
+N_CODA = os.environ.get("N_CODA", "0") == "1"
+N_THIN_W, N_MED_W = float(os.environ.get("N_THIN_W", .35)), float(os.environ.get("N_MED_W", 1.))
+if N_CODA:
+    CODA["n"] = CODA["n_thin"] = [[(.5, .4), (.5, 1.)]]
+CODA_WF = lambda t: RWF * (N_THIN_W if t == "n_thin" else N_MED_W if t == "n" else 1.)
 LET_W = qap.get("widths", {})                            # letter widths / standard width (narrow onsets)
 MARK_ROWS = [r for r in json.load(open(os.path.join(OUT, "mark_optimizer.json"), encoding="utf8"))["runs"]
              if r.get("feasible", True)]
@@ -252,7 +269,7 @@ def element_glyphs(els, K):
                 seq.append(("full", (e[1], ("zero",)), 1))
             elif e[0] == "B":
                 on, med, v, fin = e[1] or "∅", e[2], e[3], e[4]
-                marks, _ = mark_state((med, v, fin if fin in ("n", "y", "w") else ""), K)
+                marks, _ = mark_state((med, v, fin if fin in (("y", "w") if N_CODA else ("n", "y", "w")) else ""), K)
                 n_vowel = 1 + ("-n" in marks) + (fin in ("y", "w") and "a" + fin in marks)
                 if med and med + "-" not in K:          # medial as its own letter: it carries the block's marks
                     seq.append(("full", (on, ("zero",)), on != "∅"))
@@ -261,7 +278,9 @@ def element_glyphs(els, K):
                     seq.append(("full", (on, marks), (on != "∅") + bool(med) + n_vowel))
                 if fin in ("y", "w") and "a" + fin not in marks:
                     seq.append(("full", (fin, ("zero",)), 1))
-                if fin in CODA:
+                if N_CODA and fin == "n":
+                    seq.append(("coda", "n" if med else "n_thin", 1))
+                elif fin in CODA:
                     seq.append(("coda", fin, 1))
     return seq
 
@@ -561,6 +580,7 @@ LAT_INFO_U, LAT_PC_U = reader_tables([l for l, _, _ in LAT_SK], LAT_SIZES, LAT_G
 LAT_INFO, LAT_PC = reader_tables([l for l, _, _ in LAT_SK], LAT_SIZES, LAT_GW, LAT_GH, LAT_CX, LAT_PRIOR, LAT_GRID,
                                  TW_UPRIGHT)
 LAT_AMP = amp_matrix(LAT_CX)
+LAT_INNER = None                     # set after glyph_parts is defined (INNER_CROWD=1)
 
 
 def trigram_bits(kappa, n=3000):
@@ -638,6 +658,188 @@ CAL_MI, CAL_MI_SLOTS = trigram_mi(KAPPA)
 print(f"KAPPA {KAPPA:.3f} (fitted on {KAPPA_CAL}): trigram span {CAL_BITS:.1f} bits by Legge's accuracy line, "
       f"{CAL_MI:.1f} bits as the model's mutual information; per slot "
       + " ".join(f"{s}:{v:.2f}/{CAL_MI_SLOTS[s]:.2f}" for s, v in sorted(CAL_SLOTS.items())), flush=True)
+
+# ---- Hangul vs Latin calibration against published data (user, 2026-12-09; SECTIONS=...,hangul). Published targets:
+# (1) Wang, He & Legge 2014 (J Vis): visual span ~10.5 slots for Latin lowercase, ~4.5 for complex Chinese characters,
+#     crowding the main limit; (2) He, Baek & Legge 2018 (Vision Res): maximum reading speed falls central -> periphery
+#     by x6.5 for Korean, x2.8 for English, attributed to crowding inside each stacked block; (3) Korean J Cogn Sci
+#     (JAKO201622341792261): syllable recognition falls with complexity (V, CV, CVC, CVCC). Model: Legge's trigram
+#     method (uniform random trigrams, slots -6..6 at standard spacing; accuracy per slot from the reader tables at the
+#     slot's eccentricity, effective size and crowding load); span size = width of the accuracy profile >= 80% (slots);
+#     span bits = summed mutual information. Central: on the horizontal meridian. Peripheral: the trigram line 10 deg
+#     in the lower field (flankers tangential: b_tan), print magnified by 1 + 10 / E2 so acuity does not limit (maximum
+#     reading speed is measured above the critical print size). Reading speed ~ span (Legge et al. 2007), so the
+#     central / peripheral ratio of span bits is compared with (2). Glyphs: Noto Sans CJK (KR face for Hangul, TC for
+#     Chinese) skeletons, full-width; Latin DejaVu. Character size: Latin x-height 1 deg; CJK em 1 deg (assumed).
+#     Complex Chinese: 26 common traditional characters of >= 15 strokes (chosen here, not the paper's list).
+#     INNER_CROWD (env, default 0): crowding between the parts of one glyph (its connected skeleton pieces), with the
+#     same Bouma law in the direction joining the parts, added to the load (applies to Hangul jamo, derivative marks).
+def _skel(chars, index, px=64, screen=16):
+    import hashlib
+    font = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+    h_ = hashlib.sha1(json.dumps([font, index, px, screen, list(chars)]).encode()).hexdigest()[:16]
+    path = os.path.join(HERE, "cache", f"cjk_skeletons_{h_}.json")
+    if os.path.exists(path):
+        return [([[tuple(p) for p in l] for l in ls], w, h) for ls, w, h in json.load(open(path, encoding="utf8"))]
+    import pixel_lib as PL
+    from PIL import Image, ImageDraw
+    f = ImageFont.truetype(font, px, index=index)
+    asc, desc = f.getmetrics()
+    out = []
+    for ch in chars:
+        im = Image.new("L", (px, asc + desc), 0)
+        ImageDraw.Draw(im).text((0, 0), ch, fill=255, font=f)
+        out.append((PL.skeleton_lines(PL.zhang_suen(np.asarray(im) > 127)), screen, (asc + desc) * screen / px))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump(out, open(path, "w", encoding="utf8"))
+    return out
+
+
+
+
+def glyph_parts(lines, w, h, tol=2.5 / 64):
+    """Connected pieces of a skeleton (box fractions; box w x h px at 16 px/em; pieces within `tol` em of each other
+    are one part): their centres in em."""
+    pts = [np.asarray(l, float) * (w / 16., h / 16.) for l in lines if len(l) >= 1]
+    n = len(pts)
+    par = list(range(n))
+
+    def f(i):
+        while par[i] != i:
+            par[i] = par[par[i]]
+            i = par[i]
+        return i
+    for i in range(n):
+        for j in range(i + 1, n):
+            if np.min(np.hypot(*(pts[i][:, None, :] - pts[j][None, :, :]).transpose(2, 0, 1))) < tol:
+                par[f(i)] = f(j)
+    groups = {}
+    for i in range(n):
+        groups.setdefault(f(i), []).append(pts[i])
+    return [np.concatenate(g).mean(0) for g in groups.values()]
+
+
+def bouma_dir(v, pos, s_r, s_t):
+    """Critical spacing along direction v at visual-field position pos (deg; x right, y down): Bouma ellipse."""
+    d, ph = math.hypot(*v), math.hypot(*pos)
+    if ph < 1e-9 or d < 1e-12:
+        return s_r
+    r = min(1., abs(v[0] * pos[0] + v[1] * pos[1]) / d / ph)
+    return 1 / math.sqrt((r / s_r) ** 2 + ((1 - r * r) ** .5 / s_t) ** 2)
+
+
+if INNER_CROWD:                      # Latin part pairs, in em (Latin's size unit is px per em)
+    LAT_INNER = CF.inner_pairs([glyph_parts(l, w, h) for l, w, h in LAT_SK])
+
+
+if "hangul" in SECTIONS:
+    L_IDX, V_IDX = [0, 2, 3, 5, 6, 7, 9, 12, 18], [0, 4, 8, 13, 18, 20]       # common onsets; a eo o u eu i
+    T_IDX, TT_IDX = [1, 4, 8, 16, 17, 21], [3, 5, 9, 10, 11, 18]             # simple / double codas
+    syl = lambda l, v, t: chr(0xAC00 + (l * 21 + v) * 28 + t)
+    g_ = np.random.default_rng(3)
+    HTYPES = {"V": [syl(11, v, 0) for v in V_IDX],                         # null onset ieung + vowel
+              "CV": [syl(l, v, 0) for l in L_IDX for v in V_IDX],
+              "CVC": [syl(l, v, t) for l in L_IDX for v in V_IDX for t in T_IDX],
+              "CVCC": [syl(l, v, t) for l in L_IDX for v in V_IDX for t in TT_IDX]}
+    HSET, HKIND = [], []
+    for k_, n_k in (("V", 6), ("CV", 20), ("CVC", 20), ("CVCC", 20)):
+        ch_ = list(g_.choice(HTYPES[k_], n_k, replace=False)) if n_k < len(HTYPES[k_]) else HTYPES[k_]
+        HSET += ch_
+        HKIND += [k_] * len(ch_)
+    HKIND = np.array(HKIND)
+    CHN = list("體聽議護讓變邊鐵壓應響顯藥輕職識蘭歡縣難麗讀環營觀聲")
+    alph = {"latin": ([l for l, _, _ in LAT_SK], LAT_SIZES, LAT_GW, LAT_GH)}
+    for nm, chars, idx in (("hangul", HSET, 1), ("chinese", CHN, 3)):          # Noto Sans CJK: 1 = KR, 3 = TC
+        sk = _skel(chars, idx)
+        alph[nm] = ([l for l, _, _ in sk], [(w, h) for _, w, h in sk], 16., max(h for _, _, h in sk))
+    out_h = {"targets": {"span_latin_slots": 10.5, "span_complex_chinese_slots": 4.5,
+                         "central_over_peripheral_reading_speed": {"latin": 2.8, "korean": 6.5},
+                         "syllable_accuracy_order": "V > CV > CVC > CVCC"}, "inner_crowd": INNER_CROWD, "model": {}}
+    ECC_P = float(os.environ.get("HANGUL_ECC", 10.))
+    # peripheral print size relative to the central 1 deg: "auto" = acuity scaling 1 + ECC / E2 (removes acuity and,
+    # with it, nearly all crowding along the line); numbers = fixed magnifications (assumed; the papers' print sizes
+    # are above the critical print size, which grows less than acuity scaling with eccentricity)
+    MAGS = [m_ for m_ in os.environ.get("HANGUL_MAGS", "1,2,4,auto").split(",") if m_]
+    for nm, (gl, sz, gw, gh) in alph.items():
+        cx = np.array([complexity(l, w * 8, h * 8, LAT_REF_CX) for l, (w, h) in zip(gl, sz)])
+        print(f"  {nm}: reader tables for {len(gl)} glyphs...", flush=True)
+        pc_u = LAT_PC_U if nm == "latin" else reader_tables(gl, sz, gw, gh, cx, np.ones(len(gl)), EFF_GRID / 16,
+                                                             TW_UPRIGHT)[1]
+        amp = amp_matrix(cx)
+        parts_ = [glyph_parts(l, w, h) for l, (w, h) in zip(gl, sz)]
+        if nm == "latin":
+            ppem = LEGGE_XH_DEG / DEG_PER_PX / XH_EM
+            adv_em = .602
+        else:
+            ppem = 1. / DEG_PER_PX                         # CJK em = 1 deg (assumed), full-width advance
+            adv_em = 1.
+        em_deg = ppem * DEG_PER_PX
+        res_nm = {}
+        for cond, ecc, mag in [("central", 0., 1.)] + [
+                (f"peripheral_{ECC_P:g}deg_lower_x{m_}", ECC_P, 1 + ECC_P / E2_DEG if m_ == "auto" else float(m_))
+                for m_ in MAGS]:
+            acc, cnt, by_kind, n_ = Counter(), Counter(), {}, 3000
+            for c in range(-LEGGE_SLOTS + 1, LEGGE_SLOTS):
+                T = g_.integers(0, len(gl), (n_, 3))
+                for k in range(3):
+                    slot = c + k - 1
+                    pos = (slot * adv_em * em_deg * mag, ecc)
+                    phi = math.hypot(*pos)
+                    s_r, s_t = crit(phi)
+                    s_line = bouma_dir((1., 0.), pos, s_r, s_t)
+                    Lx = np.zeros(n_)
+                    for k2 in range(3):
+                        if k2 != k:
+                            Lx += edge(abs(k2 - k) * adv_em * em_deg * mag, s_line) * amp[T[:, k], T[:, k2]]
+                    if INNER_CROWD:
+                        for gi in np.unique(T[:, k]):
+                            pc_ = parts_[gi]
+                            li = 0.
+                            for a_ in range(len(pc_)):
+                                for b_ in range(a_ + 1, len(pc_)):
+                                    v = (pc_[b_] - pc_[a_]) * em_deg * mag
+                                    d = math.hypot(*v)
+                                    if d > 1e-9:
+                                        li += 2 * edge(d, bouma_dir(v, pos, s_r, s_t))
+                            Lx[T[:, k] == gi] += li / max(len(pc_), 1)    # per part: mean load
+                    eff = np.full(n_, ppem * mag / (1 + phi / E2_DEG) / 16)
+                    p = lookup(pc_u, EFF_GRID / 16, eff, np.sqrt(1 + KAPPA * Lx), T[:, k])
+                    acc[slot] += p.sum()
+                    cnt[slot] += n_
+                    if nm == "hangul" and abs(slot) in (1, 2):
+                        for kk in ("V", "CV", "CVC", "CVCC"):
+                            by_kind.setdefault(kk, []).extend(p[HKIND[T[:, k]] == kk])
+            sl_ = sorted(cnt)
+            prof = np.array([acc[q] / cnt[q] for q in sl_])
+            bits = sum(-.036996 + 4.6761 * x for x in prof)
+            fine = np.linspace(sl_[0], sl_[-1], 2401)
+            above = np.interp(fine, sl_, prof) >= .8
+            width = float(above.sum() * (fine[1] - fine[0])) + (1. if above.any() else 0.)
+            res_nm[cond] = {"span_slots_80": round(width, 2), "span_bits_legge_line": round(bits, 2),
+                            "accuracy_profile": {int(q): round(float(x), 3) for q, x in zip(sl_, prof)}}
+            if by_kind:
+                res_nm[cond]["syllable_accuracy_slots_1_2"] = {kk: round(float(np.mean(v)), 3)
+                                                               for kk, v in by_kind.items()}
+            print(f"  {nm:8} {cond:22}: span {width:5.2f} slots (>= 80%), {bits:5.1f} bits; profile "
+                  + " ".join(f"{x:.2f}" for x in prof)
+                  + ("; syllables at slots +-1,2: " + " ".join(f"{kk} {np.mean(v):.3f}" for kk, v in by_kind.items())
+                     if by_kind else ""), flush=True)
+        res_nm["central_over_peripheral_bits"] = {
+            kp: round(res_nm["central"]["span_bits_legge_line"] / max(v["span_bits_legge_line"], 1e-9), 2)
+            for kp, v in res_nm.items() if kp != "central"}
+        res_nm["complexity_vs_latin"] = round(float(cx.mean()), 3)
+        res_nm["parts_per_glyph"] = round(float(np.mean([len(p_) for p_ in parts_])), 2)
+        out_h["model"][nm] = res_nm
+        print(f"  {nm}: central / peripheral span bits {res_nm['central_over_peripheral_bits']}, complexity "
+              f"{res_nm['complexity_vs_latin']} x Latin, {res_nm['parts_per_glyph']} parts per glyph", flush=True)
+    json.dump(out_h, open(os.path.join(HERE, "out", f"hangul_calibration{'_inner' if INNER_CROWD else ''}.json"),
+                          "w", encoding="utf8"), indent=1, ensure_ascii=False)
+
+
+    if SECTIONS == {"hangul"}:
+        sys.exit(0)
+
+
 
 
 # ---- one fixation model for any line of glyphs
@@ -1012,6 +1214,8 @@ if INFO_MODE == "word":
 
 
 def latin_scores(ppem, degrade=(1., 1.), words=False, uni=False):
+    global INNER_TAB
+    INNER_TAB = LAT_INNER
     adv = LAT_ADV[LT] * ppem
     gaps = np.zeros(len(LT))
     gaps[lat_ends[:-1]] = SPACE_EM * ppem
@@ -1111,7 +1315,7 @@ DER_CACHE = {}
 
 
 def lig_width(parts):
-    return sum(RWF if k == "coda" else block_w(t) for k, t in parts)
+    return sum(CODA_WF(t) if k == "coda" else block_w(t) for k, t in parts)
 
 
 def lig_glyph(parts, h, scale):
@@ -1122,7 +1326,7 @@ def lig_glyph(parts, h, scale):
     rows = 1 + 2 * z
     tot, off, out, prev = lig_width(parts), 0., [], None
     for k, t in parts:
-        u = RWF if k == "coda" else block_w(t)
+        u = CODA_WF(t) if k == "coda" else block_w(t)
         ls = [[(x, (y + z) / rows) for x, y in l] for l in CODA[t]] if k == "coda" else block_glyph(t, h, scale)
         if prev is not None:                                 # trim this part's left-stem pieces covered by the shared stem
             cover = [((a0 + z) / rows, (a1 + z) / rows) for a0, a1 in stems(*prev, 1.)]
@@ -1179,17 +1383,17 @@ def derivative_tables(config, marks_spec, h, scale, ligs=()):
     info_b, pc_b = reader_tables(*b_part[:5], [blocks[t] for t in btypes] + [scount[t] for t in stypes], grid,
                                  TW_TURNED)
     cg = [CODA[c] for c in ctypes]
-    cx_c = [complexity(g, ref_h * ASPECT * RWF, ref_h, LAT_REF_CX) for g in cg]
-    c_part = (cg, [(w_u * RWF, unit_h)] * len(cg), w_u * RWF, unit_h, cx_c, grid, TW_TURNED)
+    cx_c = [complexity(g, ref_h * ASPECT * CODA_WF(c), ref_h, LAT_REF_CX) for g, c in zip(cg, ctypes)]
+    c_part = (cg, [(w_u * CODA_WF(c), unit_h) for c in ctypes], w_u * max([RWF] + [CODA_WF(c) for c in ctypes]), unit_h, cx_c, grid, TW_TURNED)
     info_c, pc_c = reader_tables(*c_part[:5], [codas[t] for t in ctypes], grid, TW_TURNED)
     n_s = len(btypes) + len(stypes)
     tidx = {("full", t): i for i, t in enumerate(btypes)} | {("lig", t): len(btypes) + i for i, t in enumerate(stypes)} \
         | {("coda", t): n_s + i for i, t in enumerate(ctypes)}
     types = np.array([tidx[(kind, t)] for kind, t, _ in seq])
     cx = np.array(cx_b + cx_c)
-    sp = [spell(t) for t in btypes] + ["".join(t_ if k == "coda" else spell(t_) for k, t_ in t) for t in stypes] \
-        + list(ctypes)
-    wf = np.array(bws + lw + [RWF] * len(ctypes))
+    sp = [spell(t) for t in btypes] + ["".join(t_[0] if k == "coda" else spell(t_) for k, t_ in t) for t in stypes] \
+        + [c[0] for c in ctypes]
+    wf = np.array(bws + lw + [CODA_WF(c) for c in ctypes])
     bad = sum("".join(sp[t] for t in types[s_:e_]) != w for s_, e_, w in zip(np.r_[0, ends[:-1]], ends, WORDS))
     if bad:
         print(f"  (spelling check: {bad} of {len(WORDS)} words do not round-trip under {config})", flush=True)
@@ -1198,6 +1402,10 @@ def derivative_tables(config, marks_spec, h, scale, ligs=()):
            "pc": np.concatenate([pc_b, pc_c], 2), "cx": cx, "amp": amp_matrix(cx), "grid": grid,
            "btypes": btypes, "ctypes": ctypes, "z": z, "spell": sp, "conf": make_conf([b_part, c_part]),
            "tidx": tidx, "K": K, "ligs": frozenset(ligs), "parts": (b_part, c_part)}
+    if INNER_CROWD:                       # part centres in letter heights (the derivative's size unit)
+        out["inner"] = CF.inner_pairs(
+            [glyph_parts(g, ASPECT * u_ * 16, gh_rel * 16) for g, u_ in zip(glyphs + sg, bws + lw)]
+            + [glyph_parts(g, ASPECT * CODA_WF(c) * 16, 16) for g, c in zip(cg, ctypes)])
     if INFO_MODE == "word":
         prior, pairs, out["info_idx"], st = word_contexts(types, np.array(ends), derivative_lex(out), len(cx))
         out["info_ctx"] = ctx_info_tables([b_part, c_part], grid, prior, pairs)
@@ -1262,6 +1470,8 @@ def fast_ctx(T, h, x, wd, pitch_px, eff_of, key):
 
 def derivative_scores(T, h, bearing_em, pitch_em, info=None, amp=None, degrade=(1., 1.), words=False, fast=False):
     """fast: crowd_fast scorer (bits, letters, glyphs >= 80% only; geometry cached), for screening and search."""
+    global INNER_TAB
+    INNER_TAB = T.get("inner")
     em = h / EM_PER_H
     w = h * ASPECT
     wd = w * T["wf"][T["types"]]
@@ -1300,6 +1510,10 @@ for r in MARK_ROWS:
         continue                                           # signs: one layout per size (marks unused)
     rows_by_layout.setdefault((r["config"], r["side"], r["scale"], r["h"]), r)
 spec_of = lambda r: {mk: (s.split()[0], tuple(s.split()[1].split("-"))) for mk, s in r["marks"].items()}
+if os.environ.get("SIDE_MEDIALS") == "1":     # medials in their own thin slot (SIDE_MED) instead of full letters
+    for k_, r_ in list(rows_by_layout.items()):
+        if k_[0] == "vowels + -n":
+            rows_by_layout[("vowels + -n + side medials",) + k_[1:]] = dict(r_, config="vowels + -n + side medials")
 for h in H_LADDER:
     near = min({x[3] for x in rows_by_layout}, key=lambda v: abs(v - h))
     scored = []
@@ -1385,6 +1599,119 @@ for h in (LIG_HS if "ligatures" in SECTIONS else []):
         print(f"  ligatures h {h} K {k!s:>3} ({T['n_ligs']} types, {lig_tok} tokens): {line(sc)}; "
               f"{out['em_per_letter']:.3f} em per letter, complexity {out['mean_complexity']:.2f}", flush=True)
     print("  top morphemes:", " ".join(m for _, m in ranked[:30]), flush=True)
+
+
+# ---- saccades to read the text (user, 2026-12-09: the deciding measure; rational_reader.py). SECTIONS=...,saccades
+# Latin at the same px/em as the derivative's letter height; the derivative at each ladder height with its chosen
+# layout and the SAC_TOP best layouts by bits per fixation (the proxy prunes, the saccade count decides).
+# SAC_CRIT: identification criterion (posterior); SAC_CRITS: a ladder of criteria for the Latin calibration;
+# SAC_SEEDS: Monte Carlo seeds pooled; SAC_CHUNKS: cap on held-out chunks (default all).
+def cell_P(parts, grid):
+    """Reader P(read | glyph) on every (size, noise) cell, block-diagonal over the parts: (na, nb, n, n) float32."""
+    n = sum(len(p[0]) for p in parts)
+    out = np.zeros((len(grid), len(M_GRID), n, n), np.float32)
+    for a, s_ in enumerate(grid):
+        o = 0
+        for g, sz, gw, gh, cx, _, tw in parts:
+            k = len(g)
+            D = reader_dists(g, [(w * s_, h * s_) for w, h in sz], gw * s_, gh * s_)
+            for b, m in enumerate(M_GRID):
+                out[a, b, o:o + k, o:o + k] = confusion_to_p(reader_conf(D, cx, HR.HUMAN_NOISE * m, tw), tw)
+            o += k
+    return out
+
+
+if "saccades" in SECTIONS:
+    import rational_reader as RR
+    SAC_CRIT = float(os.environ.get("SAC_CRIT", .95))   # calibrated on Latin: inter-word regressions 11.6% (human 10-15%)
+    SAC_CRITS = [float(v) for v in os.environ.get("SAC_CRITS", "").split(",") if v]
+    SAC_SEEDS = int(os.environ.get("SAC_SEEDS", 2))
+    SAC_CHUNKS = int(os.environ.get("SAC_CHUNKS", 0)) or None
+    SAC_TOP = int(os.environ.get("SAC_TOP", 2))
+    res["saccades"] = {"method": "rational_reader.py (header)", "crit": SAC_CRIT, "seeds": SAC_SEEDS,
+                       "latin": [], "derivative": []}
+
+    def sac_eval(sd, crit_p):
+        rs = [RR.evaluate(MODEL, sd, crit_p, seed=k, chunks=SAC_CHUNKS) for k in range(SAC_SEEDS)]
+        out = {k: float(np.mean([r[k] for r in rs])) for k in ("saccades_per_100_words", "regression_share",
+                                                               "forced_per_100_words", "misidentified_per_100_words")}
+        out["ci95"] = [float(np.mean([r["ci95"][0] for r in rs])), float(np.mean([r["ci95"][1] for r in rs]))]
+        out["by_seed"] = [round(r["saccades_per_100_words"], 2) for r in rs]
+        out["chunks"], out["crit"] = rs[0]["chunks"], crit_p
+        return out
+
+    lat_parts = [([l for l, _, _ in LAT_SK], LAT_SIZES, LAT_GW, LAT_GH, LAT_CX, LAT_GRID, TW_UPRIGHT)]
+    LAT_CELLP = cell_P(lat_parts, LAT_GRID)
+    _lat_ibar = np.tensordot(LAT_INFO_UNI, LAT_PRIOR / LAT_PRIOR.sum(), axes=([2], [0]))
+    _lat_lex = {w: tuple(LAT_K.index(c) for c in w) for w in LEXICON if w and set(w) <= set(LAT_K)}
+    for h in (H_LADDER if os.environ.get("SAC_LATIN", "1") == "1" else []):   # SAC_LATIN=0: derivative only
+        ppem = h / EM_PER_H
+        adv = LAT_ADV[LT] * ppem
+        gaps = np.zeros(len(LT))
+        gaps[lat_ends[:-1]] = SPACE_EM * ppem
+        x = np.cumsum(adv + gaps) - adv / 2
+        sd = {"x": x, "wd": adv, "types": LT, "ends": lat_ends, "words": WORDS, "cellP": LAT_CELLP, "grid": LAT_GRID,
+              "eff_of": lambda s_, phi: s_ / (1 + phi / E2_DEG) / 16, "size_px": ppem, "amp": LAT_AMP,
+              "pitch_px": LATIN_PITCH * ppem, "ibar": _lat_ibar, "lex": _lat_lex, "base": BLEND,
+              "floor": LEX_FLOOR, "char_deg": float(LAT_ADV[LT].mean() * ppem * DEG_PER_PX), "inner": LAT_INNER}
+        if os.environ.get("SAC_DUMP"):                 # debugging: the Latin reader inputs + model constants
+            import pickle
+            pickle.dump({"sd": {k: v for k, v in sd.items() if k != "eff_of"}, "unit": 16.,
+                         "const": {k: globals()[k] for k in ("DEG_PER_PX", "EXT_DEG", "FLANK_K", "FLANK_LINES", "KAPPA",
+                                                             "M_GRID", "B_RAD", "B_TAN", "S_FOV_DEG", "EDGE_P",
+                                                             "E2_DEG")}}, open(os.environ["SAC_DUMP"], "wb"))
+        for cp in (SAC_CRITS or [SAC_CRIT]):
+            r = sac_eval(sd, cp)
+            res["saccades"]["latin"].append({"h": h, "px_per_em": round(ppem, 1), **r})
+            print(f"  saccades, Latin {ppem:.1f} px/em, crit {cp}: {r['saccades_per_100_words']:.1f} per 100 words "
+                  f"(CI {r['ci95'][0]:.1f}-{r['ci95'][1]:.1f}; seeds {r['by_seed']}), regressions "
+                  f"{r['regression_share']:.2f}, forced {r['forced_per_100_words']:.2f}, wrong "
+                  f"{r['misidentified_per_100_words']:.2f}", flush=True)
+    if "derivative" in SECTIONS or True:
+        for h in H_LADDER:
+            rows_h = sorted([rw for rw in res["derivative"] if rw["h"] == h], key=lambda rw: -rw["bits"])
+            picks, seen = [], set()
+            for rw in [best_by_h[h][0]] + rows_h:
+                k_ = (rw["config"], rw["side"], rw["scale"], rw["extra_bearing_em"])
+                if k_ not in seen and len(picks) < SAC_TOP:
+                    seen.add(k_)
+                    picks.append(rw)
+            for rw in picks:
+                mk = next(r for r in MARK_ROWS if r["config"] == rw["config"].replace(" + side medials", "")
+                          and r["side"] == rw["side"]
+                          and r["scale"] == rw["scale"] and r["marks"] == rw["marks"])
+                MARKS.clear()
+                MARKS.update(spec_of(mk))
+                T = derivative_tables(rw["config"], rw["marks"], h, rw["scale"])
+                em, w_ = h / EM_PER_H, h * ASPECT
+                wd = w_ * T["wf"][T["types"]]
+                adv = wd + rw["extra_bearing_em"] * em + .1 * em
+                gaps = np.zeros(len(wd))
+                gaps[T["ends"][:-1]] = SPACE_EM * em
+                x = np.cumsum(adv + gaps) - adv + wd / 2
+                if "cellP" not in T:
+                    T["cellP"] = cell_P(list(T["parts"]), T["grid"])
+                u_ = np.bincount(T["types"], minlength=T["info"].shape[2]).astype(float)
+                lex = dict(derivative_lex(T))
+                for w, s0, e0 in zip(WORDS, np.r_[0, T["ends"][:-1]], T["ends"]):
+                    lex.setdefault(w, tuple(int(t) for t in T["types"][s0:e0]))
+                sd = {"x": x, "wd": wd, "types": T["types"], "ends": T["ends"], "words": WORDS, "cellP": T["cellP"],
+                      "grid": T["grid"], "eff_of": lambda s_, phi: s_ / (1 + phi / E2_DEG) / (16 * EM_PER_H),
+                      "size_px": h, "amp": T["amp"], "pitch_px": rw["line_pitch_em"] * em,
+                      "ibar": np.tensordot(T["info"], u_ / u_.sum(), axes=([2], [0])), "lex": lex, "base": BLEND,
+                      "floor": LEX_FLOOR, "char_deg": float(LAT_ADV[LT].mean() * em * DEG_PER_PX),
+                      "inner": T.get("inner")}
+                for cp in (SAC_CRITS or [SAC_CRIT]):
+                    r = sac_eval(sd, cp)
+                    res["saccades"]["derivative"].append({"h": h, "config": rw["config"], "side": rw["side"],
+                                                          "scale": rw["scale"], "bearing": rw["extra_bearing_em"],
+                                                          "bits": rw["bits"], **r})
+                    print(f"  saccades, derivative h {h} ({rw['config']}, {rw['side']}, x{rw['scale']}, +"
+                          f"{rw['extra_bearing_em']} em; {rw['bits']:.1f} bits), crit {cp}: "
+                          f"{r['saccades_per_100_words']:.1f} per 100 words (CI {r['ci95'][0]:.1f}-{r['ci95'][1]:.1f};"
+                          f" seeds {r['by_seed']}), regressions {r['regression_share']:.2f}, forced "
+                          f"{r['forced_per_100_words']:.2f}, wrong {r['misidentified_per_100_words']:.2f}",
+                          flush=True)
 
 
 if "reference" not in SECTIONS:                   # no Classical / logographic references, no summary

@@ -28,6 +28,44 @@ import numpy as np
 
 
 def context(P, x, wd, types, ends, pitch_px, size_px, eff_of, seed=7):
+    ns = _context(P, x, wd, types, ends, pitch_px, size_px, eff_of, seed)
+    ns.size_px = size_px
+    return ns
+
+
+def inner_pairs(parts):
+    """Part-pair vectors of each glyph type (parts: centres in size units): [(V (k, 2), n_parts)]."""
+    out = []
+    for pc in parts:
+        V = [pc[b] - pc[a] for a in range(len(pc)) for b in range(a + 1, len(pc))]
+        out.append((np.array(V, float).reshape(-1, 2), max(len(pc), 1)))
+    return out
+
+
+def inner_load(P, tr, phi, size_px, tab=None):
+    """Within-glyph crowding (saccade_info INNER_CROWD=1): the parts of a glyph (its connected skeleton pieces) crowd
+    each other with the same Bouma edge, in the direction joining them (x along the line = radial on the horizontal
+    meridian, y tangential), mean over parts. tr, phi: same shape; tab: inner_pairs table (default P.INNER_TAB)."""
+    tab = getattr(P, "INNER_TAB", None) if tab is None else tab
+    if not getattr(P, "INNER_CROWD", False) or tab is None:
+        return 0.
+    tr_, phi_ = np.broadcast_arrays(np.asarray(tr), np.asarray(phi, float))
+    out = np.zeros(phi_.shape)
+    for u in np.unique(tr_):
+        V, n_p = tab[int(u)]
+        if not len(V):
+            continue
+        sel = tr_ == u
+        d = np.hypot(V[:, 0], V[:, 1]) * size_px * P.DEG_PER_PX
+        c, sn = np.abs(V[:, 0]) / np.maximum(np.hypot(V[:, 0], V[:, 1]), 1e-12), \
+            np.abs(V[:, 1]) / np.maximum(np.hypot(V[:, 0], V[:, 1]), 1e-12)
+        s_r, s_t = P.crit(phi_[sel])
+        s_dir = 1 / np.sqrt((c[None, :] / s_r[:, None]) ** 2 + (sn[None, :] / s_t[:, None]) ** 2)
+        out[sel] = 2 * P.edge(d[None, :], s_dir).sum(1) / n_p
+    return out
+
+
+def _context(P, x, wd, types, ends, pitch_px, size_px, eff_of, seed=7):
     """Sparse flanker table of a layout (float32 / int32; ~50 MB at 1200 fixations of 13 px text). Rust
     (globasa_fast.crowd_context) when built, else this Python loop (labelled fallback)."""
     n = len(x)
@@ -102,7 +140,8 @@ def load(P, ctx, amp, types=None):
     freq = ctx.type_freq if types is None else np.bincount(t, minlength=amp.shape[1]) / len(t)
     mean_amp = (amp * freq[None, :amp.shape[1]]).sum(1)
     own = np.bincount(ctx.pr, ctx.pw * amp[tr[ctx.pr], t[ctx.pf]], minlength=len(ctx.tok))
-    return own + ctx.wline * mean_amp[tr]
+    inner = inner_load(P, tr, ctx.phi, ctx.size_px) if hasattr(ctx, "size_px") else 0.
+    return own + ctx.wline * mean_amp[tr] + inner
 
 
 def score(P, ctx, amp, info_t, pc_t, grid, letters, degrade=(1., 1.), types=None, info_idx=None):
