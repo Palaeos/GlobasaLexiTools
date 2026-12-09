@@ -53,7 +53,7 @@ def ratio(tag):
 def render(tag, key=None, stage=None):
     ca = os.path.join(OUT, f"code_assign{tag}.json")
     env = dict(os.environ, QAP_TAG=tag, CODE_ASSIGN=ca, CODE_ROW="0",
-               MED_MARKERS=os.path.join(OUT, "block_code_gf.json"), MED_GAP=".2",
+               MED_MARKERS=os.environ.get("INTERIM_MED", os.path.join(OUT, "block_code_gf.json")), MED_GAP=".2",
                CODA_CODE=os.path.join(OUT, f"coda_code{tag}.json"), OUT_TAG="_interim",
                INNER_CORNERS="1" if tag == "_gf" else "0", OMP_NUM_THREADS="1", RAYON_NUM_THREADS="1")
     lat, der, label = ratio(tag)
