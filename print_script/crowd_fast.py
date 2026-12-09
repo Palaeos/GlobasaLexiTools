@@ -105,13 +105,14 @@ def load(P, ctx, amp, types=None):
     return own + ctx.wline * mean_amp[tr]
 
 
-def score(P, ctx, amp, info_t, pc_t, grid, letters, degrade=(1., 1.), types=None):
-    """bits, letters read, glyphs >= 80% per fixation (as fixation_scores, without word identification)."""
+def score(P, ctx, amp, info_t, pc_t, grid, letters, degrade=(1., 1.), types=None, info_idx=None):
+    """bits, letters read, glyphs >= 80% per fixation (as fixation_scores, without word identification).
+    info_idx: per token, its column of info_t (saccade_info INFO_MODE=word); default the token's type."""
     t = ctx.types if types is None else types
     tr = t[ctx.tok]
     m = np.sqrt(1 + P.KAPPA * load(P, ctx, amp, types)) * degrade[1]
     eff = ctx.eff * degrade[0]
-    i_ = P.lookup(info_t, grid, eff, m, tr)
+    i_ = P.lookup(info_t, grid, eff, m, tr if info_idx is None else info_idx[ctx.tok])
     p_ = P.lookup(pc_t, grid, eff, m, tr)
     k = ctx.n_fix
     return {"bits": float(i_.sum() / k), "letters": float((p_ * letters[ctx.tok]).sum() / k),

@@ -114,6 +114,25 @@ if "reference" in SECTIONS:                       # the summary compares against
     SECTIONS.add("latin")
 FAST_SCREEN = os.environ.get("FAST_SCREEN", "1") == "1"   # screen layouts with crowd_fast; finalists get the full scorer
 GRAD = os.environ.get("GRAD") == "1"
+# INFO_MODE (information-theory audit, 2026-12-09; docs/print_script/bitstream_handover.md "Audit"): what a glyph
+# contributes to bits per fixation.
+#   unigram (default, the old measure): sum over glyphs of I(X_i; Y_i) under the text's unigram glyph prior. For a
+#     memoryless reader this is an UPPER bound on I(text window; percepts): it credits every glyph with its unigram
+#     surprisal even where the rest of the word already fixes it, and the overcount differs between scripts (a block
+#     prior already holds the in-block letter dependencies, a Latin letter prior holds none).
+#   word: within-word chain rule, sum_i I(X_i; Y_i | X_<i in the word) with the prefix prior from the lexicon (word-list
+#     + Doxo words, freq_blend weights, so Doxo topics do not decide), mixed CTX_EPS with the unigram glyph prior.
+#     I(X_i; Y_i | C) = I(X_i; Y_i) - I(C; Y_i) falls as the context grows, so this lies between the full-history
+#     lower bound and the unigram upper bound; read perfectly, a word earns its surprisal -log2 p(word | it goes on),
+#     the same in every script. Words are taken as independent (no between-word context: an open refinement).
+INFO_MODE = os.environ.get("INFO_MODE", "unigram")
+assert INFO_MODE in ("unigram", "word"), INFO_MODE
+CTX_EPS = float(os.environ.get("CTX_EPS", .01))
+CTX_TEST = os.environ.get("CTX_TEST") == "1"          # check: every context prior = the unigram -> unigram numbers
+# KAPPA_CAL: the crowding gain is fitted on Legge's trigram span. accuracy (default): the model's P(correct) per slot
+# through Legge's accuracy -> bits line (the line belongs to the human confusion structure); mi: the model's own mutual
+# information of uniform trigrams (the quantity every bits figure here is in) = 50.6 bits
+KAPPA_CAL = os.environ.get("KAPPA_CAL", "accuracy")
 
 # ---- viewing and perception constants (see header)
 VIEW_CM = 40.
@@ -568,16 +587,41 @@ def trigram_bits(kappa, n=3000):
     return sum(bits.values()), bits
 
 
+def trigram_mi(kappa, n=3000):
+    """The same trigram span in the model's own unit: mutual information of uniform letters (LAT_INFO_U) summed
+    over slots -6..6 (independent letters: the per-slot sum is the exact joint information)."""
+    g = np.random.default_rng(11)
+    ppem = LEGGE_XH_DEG / DEG_PER_PX / XH_EM
+    adv_deg = .602 * ppem * DEG_PER_PX
+    acc, cnt = Counter(), Counter()
+    for c in range(-LEGGE_SLOTS + 1, LEGGE_SLOTS):
+        T = g.integers(0, 26, (n, 3))
+        for k in range(3):
+            slot = c + k - 1
+            phi = abs(slot) * adv_deg
+            s_r, _ = crit(phi)
+            L = np.zeros(n)
+            for k2 in range(3):
+                if k2 != k:
+                    L += edge(abs(k2 - k) * adv_deg, s_r) * LAT_AMP[T[:, k], T[:, k2]]
+            eff = np.full(n, ppem / (1 + phi / E2_DEG) / 16)
+            acc[slot] += lookup(LAT_INFO_U, LAT_GRID, eff, np.sqrt(1 + kappa * L), T[:, k]).sum()
+            cnt[slot] += n
+    bits = {s: acc[s] / cnt[s] for s in cnt}
+    return sum(bits.values()), bits
+
+
 # calibrations cached by the constants they depend on (RECALIBRATE=1 forces a rerun)
 CAL_FILE = os.path.join(OUT, "saccade_calibration.json")
 CAL_KEY = json.dumps([VIEW_CM, B_RAD, B_TAN, S_FOV_DEG, EDGE_P, C50, E2_DEG, LEGGE_BITS, LEGGE_SLOTS, LEGGE_XH_DEG,
                       EXT_DEG, FLANK_K, FLANK_LINES, N_FIX, LATIN_PITCH, float(HR.HUMAN_NOISE), float(LAT_REF_CX),
-                      list(EFF_GRID), list(M_GRID)])
+                      list(EFF_GRID), list(M_GRID)] + ([KAPPA_CAL] if KAPPA_CAL != "accuracy" else []))
+_span = trigram_mi if KAPPA_CAL == "mi" else (lambda k: trigram_bits(k))
 _cal_all = json.load(open(CAL_FILE, encoding="utf8")) if os.path.exists(CAL_FILE) else {}
 _cal = {} if os.environ.get("RECALIBRATE") == "1" else _cal_all.get(CAL_KEY, {})
 lo, hi = 0., 50.
-b0, _ = trigram_bits(0.)
-print(f"Latin trigram span without crowding: {b0:.1f} bits (acuity only); Legge: {LEGGE_BITS}", flush=True)
+b0, _ = _span(0.)
+print(f"Latin trigram span without crowding: {b0:.1f} bits (acuity only; {KAPPA_CAL}); Legge: {LEGGE_BITS}", flush=True)
 if b0 < LEGGE_BITS:
     KAPPA = 0.
     print("(fallback: acuity alone already below Legge's span; KAPPA = 0)", flush=True)
@@ -587,11 +631,13 @@ elif "kappa" in _cal:
 else:
     for _ in range(30):
         mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if trigram_bits(mid)[0] > LEGGE_BITS else (lo, mid)
+        lo, hi = (mid, hi) if _span(mid)[0] > LEGGE_BITS else (lo, mid)
     KAPPA = (lo + hi) / 2
 CAL_BITS, CAL_SLOTS = trigram_bits(KAPPA)
-print(f"KAPPA {KAPPA:.3f}: trigram span {CAL_BITS:.1f} bits; per slot "
-      + " ".join(f"{s}:{v:.2f}" for s, v in sorted(CAL_SLOTS.items())), flush=True)
+CAL_MI, CAL_MI_SLOTS = trigram_mi(KAPPA)
+print(f"KAPPA {KAPPA:.3f} (fitted on {KAPPA_CAL}): trigram span {CAL_BITS:.1f} bits by Legge's accuracy line, "
+      f"{CAL_MI:.1f} bits as the model's mutual information; per slot "
+      + " ".join(f"{s}:{v:.2f}/{CAL_MI_SLOTS[s]:.2f}" for s, v in sorted(CAL_SLOTS.items())), flush=True)
 
 
 # ---- one fixation model for any line of glyphs
@@ -755,11 +801,12 @@ def word_outcome(types, cells, spell, conf, lexicon, decoder=None, pos=None, env
 
 
 def fixation_scores(x, wd, types, letters, info_t, pc_t, grid, size_px, amp, ends, pitch_px, eff_of,
-                    degrade=(1., 1.), spell=None, conf=None, lexicon=LEXICON, decoder=None):
+                    degrade=(1., 1.), spell=None, conf=None, lexicon=LEXICON, decoder=None, info_idx=None):
     """Mean over N_FIX fixations (word centres): bits, letters read and glyphs >= 80% correct, bits by degree;
     with spell/conf also word identification (fixated word, next word as preview) and word-boundary preview.
     x, wd: glyph centres / widths px; eff_of(size_px, phi) -> table scale; degrade = (acuity factor, noise
-    factor) for the robustness criterion."""
+    factor) for the robustness criterion; info_idx: per token, its column of info_t (INFO_MODE=word: the token's
+    (word prefix, glyph) pair; default its glyph type)."""
     n = len(x)
     words = np.random.default_rng(FIX_SEED).choice(np.arange(1, len(ends) - 1), size=min(N_FIX, len(ends) - 2),
                                                    replace=False)        # same words for every layout and script
@@ -778,7 +825,7 @@ def fixation_scores(x, wd, types, letters, info_t, pc_t, grid, size_px, amp, end
         L = L_all[r0:r1]                                # own-line Bouma flankers + neighbouring lines (crowd_fast)
         eff = eff_of(size_px, phi) * degrade[0]
         m = np.sqrt(1 + KAPPA * L) * degrade[1]
-        i_ = lookup(info_t, grid, eff, m, types[idx])
+        i_ = lookup(info_t, grid, eff, m, types[idx] if info_idx is None else info_idx[idx])
         p_ = lookup(pc_t, grid, eff, m, types[idx])
         acc["bits"] += i_.sum()
         prof += np.bincount(np.minimum(phi, EXT_DEG - 1e-6).astype(int), i_, len(prof))
@@ -819,6 +866,97 @@ def degraded(score_fn):
     """Robustness: bits per fixation with half the acuity (blur, older eyes) and with noise x 1.4 (low contrast)."""
     return {"half_acuity_bits": score_fn(degrade=(.5, 1.))["bits"],
             "low_contrast_bits": score_fn(degrade=(1., 1.4))["bits"]}
+
+
+# ---- INFO_MODE=word: the within-word chain rule (see INFO_MODE at the top)
+_bl_pos = [v for v in BLEND.values() if v > 0]
+LEX_FLOOR = min(_bl_pos) / 10                      # lexicon words outside the blend keep a small weight
+
+
+def word_contexts(types, ends, lex, n):
+    """Prefix contexts of every text token: (Pi, pairs, tok_pair, stats). Pi[c] = P(next glyph | word prefix c, the
+    word goes on) from the lexicon trie (lex: word -> glyph type sequence, weights freq_blend + LEX_FLOOR), mixed
+    CTX_EPS with the unigram glyph prior u of the text (sparse part returned separately: Pi = (1 - eps) S + eps u);
+    pairs = distinct (context, glyph) of the text; tok_pair = each token's pair. Text words missing from lex are
+    added with their own spelling (a word the reader knows)."""
+    from scipy.sparse import csr_matrix
+    starts = np.r_[0, ends[:-1]]
+    lex = dict(lex)
+    for w, s, e in zip(WORDS, starts, ends):
+        lex.setdefault(w, tuple(int(t) for t in types[s:e]))
+    cont = {}
+    for w, seq in lex.items():
+        p = BLEND.get(w, 0.) + LEX_FLOOR
+        for k in range(len(seq)):
+            d = cont.setdefault(seq[:k], {})
+            d[seq[k]] = d.get(seq[k], 0.) + p
+    ctx_id, pair_id = {}, {}
+    tok_pair = np.empty(len(types), np.int64)
+    for s, e in zip(starts, ends):
+        for j in range(s, e):
+            ci = ctx_id.setdefault(tuple(int(t) for t in types[s:j]), len(ctx_id))
+            tok_pair[j] = pair_id.setdefault((ci, int(types[j])), len(pair_id))
+    r, c, v = [], [], []
+    for pre, ci in ctx_id.items():
+        d = cont[pre]                              # every text prefix is in the trie (text words were added)
+        tot = sum(d.values())
+        for x, p in d.items():
+            r.append(ci)
+            c.append(x)
+            v.append(p / tot)
+    S = csr_matrix((v, (r, c)), shape=(len(ctx_id), n))
+    u = np.bincount(types, minlength=n).astype(float)
+    u /= u.sum()
+    if CTX_TEST:                                   # check: no context -> must equal the unigram tables
+        S = csr_matrix(np.tile(u, (len(ctx_id), 1)))
+    pairs = np.array(list(pair_id), np.int64).reshape(-1, 2)
+    eps = 1. if CTX_TEST else CTX_EPS
+    # sanity: the chain rule read perfectly = the word's surprisal given that it goes on, in bits per token
+    Pi_tok = (1 - eps) * np.asarray(S[pairs[:, 0], pairs[:, 1]]).ravel() + eps * u[pairs[:, 1]]
+    stats = {"contexts": len(ctx_id), "pairs": len(pair_id), "lexicon": len(lex),
+             "perfect_bits_per_token": float(-np.log2(Pi_tok[tok_pair]).mean()),
+             "unigram_bits_per_token": float(-np.log2(u[types]).mean())}
+    return (S, u, eps), pairs, tok_pair, stats
+
+
+def ctx_info_tables(parts, grid, prior, pairs):
+    """info[a, b, pair] = D(P(. | x) || q_c) with q_c = Pi_c P: the specific information of glyph x read in word
+    context c, at table scale grid[a] and noise M_GRID[b]. parts: alphabets laid out one after another (block-
+    diagonal P, as make_conf): (glyphs, sizes, gw, gh, cx, grid, tw)."""
+    S, u, eps = prior
+    n = sum(len(p[0]) for p in parts)
+    ci, xi = pairs[:, 0], pairs[:, 1]
+    info = np.zeros((len(grid), len(M_GRID), len(pairs)), np.float32)
+    for a, s_ in enumerate(grid):
+        Ds = [reader_dists(g, [(w * s_, h * s_) for w, h in sz], gw * s_, gh * s_)
+              for g, sz, gw, gh, *_ in parts]
+        for b, m in enumerate(M_GRID):
+            P = np.zeros((n, n))
+            o = 0
+            for (g, sz, gw, gh, cx, _, tw), D in zip(parts, Ds):
+                k = len(g)
+                P[o:o + k, o:o + k] = confusion_to_p(reader_conf(D, cx, HR.HUMAN_NOISE * m, tw), tw)
+                o += k
+            Q = (1 - eps) * (S @ P) + eps * (u @ P)[None, :]
+            if CTX_TEST:                           # the unigram tables' priors: per alphabet (blocks | codas)
+                o, Qp = 0, np.zeros((len(parts), n))
+                for k_, p_ in enumerate(parts):
+                    up = np.zeros(n)
+                    up[o:o + len(p_[0])] = u[o:o + len(p_[0])] / u[o:o + len(p_[0])].sum()
+                    Qp[k_] = up @ P
+                    o += len(p_[0])
+                Q = Qp[np.searchsorted(np.cumsum([len(p_[0]) for p_ in parts]), np.arange(n), side="right")]
+                ci = xi                            # each pair looks up its glyph's own alphabet row
+            with np.errstate(divide="ignore", invalid="ignore"):
+                LP = np.where(P > 0, np.log2(np.where(P > 0, P, 1.)), 0.)
+            negH = (P * LP).sum(1)
+            LQ = np.log2(np.maximum(Q, 1e-300))
+            cross = np.empty(len(pairs))
+            for s0 in range(0, len(pairs), 4096):
+                sl = slice(s0, s0 + 4096)
+                cross[sl] = np.einsum("ij,ij->i", P[xi[sl]], LQ[ci[sl]])
+            info[a, b] = negH[xi] - cross
+    return info
 
 
 # ---- confusion matrices on demand (word-identification sampling)
@@ -864,15 +1002,26 @@ LAT_DEC = Decoder(WORDS, {w: tuple(LAT_K.index(c) for c in w) for w in LEXICON i
                   BLEND, _lat_env, _lat_env_conf)
 
 
-def latin_scores(ppem, degrade=(1., 1.), words=False):
+LAT_INFO_IDX, LAT_INFO_UNI = None, LAT_INFO
+if INFO_MODE == "word":
+    _lat_prior, _lat_pairs, LAT_INFO_IDX, _lat_ctx_stats = word_contexts(
+        LT, lat_ends, {w: tuple(LAT_K.index(c) for c in w) for w in LEXICON if w and set(w) <= set(LAT_K)}, 26)
+    LAT_INFO = ctx_info_tables([([l for l, _, _ in LAT_SK], LAT_SIZES, LAT_GW, LAT_GH, LAT_CX, LAT_GRID, TW_UPRIGHT)],
+                               LAT_GRID, _lat_prior, _lat_pairs)
+    print(f"INFO_MODE=word, Latin: {_lat_ctx_stats}", flush=True)
+
+
+def latin_scores(ppem, degrade=(1., 1.), words=False, uni=False):
     adv = LAT_ADV[LT] * ppem
     gaps = np.zeros(len(LT))
     gaps[lat_ends[:-1]] = SPACE_EM * ppem
     left = np.cumsum(adv + gaps) - adv
     x = left + adv / 2
-    return fixation_scores(x, adv, LT, np.ones(len(LT)), LAT_INFO, LAT_PC, LAT_GRID, ppem, LAT_AMP, lat_ends,
+    return fixation_scores(x, adv, LT, np.ones(len(LT)), LAT_INFO_UNI if uni else LAT_INFO, LAT_PC, LAT_GRID, ppem,
+                           LAT_AMP, lat_ends,
                            LATIN_PITCH * ppem, lambda s, phi: s / (1 + phi / E2_DEG) / 16, degrade,
-                           list(LAT_K) if words else None, LAT_CONF, decoder=LAT_DEC if words else None)
+                           list(LAT_K) if words else None, LAT_CONF, decoder=LAT_DEC if words else None,
+                           info_idx=None if uni else LAT_INFO_IDX)
 
 
 def line(r):
@@ -892,7 +1041,10 @@ res = {"method": "see header of print_script/saccade_info.py",
                      "word_samples": WORD_SAMPLES},
        "calibration": {"legge_bits": LEGGE_BITS, "model_bits": round(CAL_BITS, 2),
                        "slot_bits": {int(s): round(v, 3) for s, v in sorted(CAL_SLOTS.items())},
-                       "acuity_only_bits": round(b0, 2)},
+                       "acuity_only_bits": round(b0, 2), "kappa_fitted_on": KAPPA_CAL,
+                       "model_mi_bits": round(CAL_MI, 2),
+                       "slot_mi_bits": {int(s): round(v, 3) for s, v in sorted(CAL_MI_SLOTS.items())}},
+       "info_mode": INFO_MODE, "ctx_eps": CTX_EPS if INFO_MODE == "word" else None,
        "latin": [], "derivative": []}
 if "gap_frac" in _cal and _cal.get("kappa") == KAPPA:
     GAP_FRAC = _cal["gap_frac"]
@@ -912,6 +1064,8 @@ print("Globasa in Latin lowercase:", flush=True)
 for ppem in (LAT_LADDER if "latin" in SECTIONS else []):
     r = latin_scores(ppem, words=True)
     r.update(degraded(lambda degrade: latin_scores(ppem, degrade)))
+    if INFO_MODE == "word":
+        r["bits_unigram"] = latin_scores(ppem, uni=True)["bits"]
     res["latin"].append({"px_per_em": ppem, **r})
     print(f"  {ppem:2} px/em: {line(r)}; half acuity {r['half_acuity_bits']:.1f}, low contrast "
           f"{r['low_contrast_bits']:.1f}; bits by degree " + " ".join(f"{v:.1f}" for v in r["bits_by_degree"]),
@@ -1044,13 +1198,22 @@ def derivative_tables(config, marks_spec, h, scale, ligs=()):
            "pc": np.concatenate([pc_b, pc_c], 2), "cx": cx, "amp": amp_matrix(cx), "grid": grid,
            "btypes": btypes, "ctypes": ctypes, "z": z, "spell": sp, "conf": make_conf([b_part, c_part]),
            "tidx": tidx, "K": K, "ligs": frozenset(ligs), "parts": (b_part, c_part)}
+    if INFO_MODE == "word":
+        prior, pairs, out["info_idx"], st = word_contexts(types, np.array(ends), derivative_lex(out), len(cx))
+        out["info_ctx"] = ctx_info_tables([b_part, c_part], grid, prior, pairs)
+        out["ctx_stats"] = st
+        if CTX_TEST:
+            dif = np.abs(out["info_ctx"] - out["info"][:, :, pairs[:, 1]])
+            print(f"  CTX_TEST: |word tables - unigram tables| max {dif.max():.2e}, mean {dif.mean():.2e}", flush=True)
+        print(f"  INFO_MODE=word tables ({config}, x{scale}): {st}", flush=True)
     DER_CACHE[key] = out
     return out
 
 
-def derivative_decoder(T):
-    """Context + word-shape decoder of a derivative layout (built once per tables, on first word scoring)."""
-    if "decoder" not in T:
+def derivative_lex(T):
+    """Lexicon words (LEXICON) as glyph type sequences of a layout; words the block grammar cannot segment, or
+    with a glyph type the text never uses, are left out (as the decoder does)."""
+    if "lex" not in T:
         lex = {}
         for w in LEXICON:
             if not set(w) <= ALLOWED:
@@ -1062,6 +1225,14 @@ def derivative_decoder(T):
             ts = [T["tidx"].get((kind, t)) for kind, t, _ in gl]
             if ts and None not in ts:
                 lex[w] = tuple(ts)
+        T["lex"] = lex
+    return T["lex"]
+
+
+def derivative_decoder(T):
+    """Context + word-shape decoder of a derivative layout (built once per tables, on first word scoring)."""
+    if "decoder" not in T:
+        lex = derivative_lex(T)
         (bg, bsz, *_), (cg, csz, *_) = T["parts"]
         z = T["z"]
         rows = 1 + 2 * z
@@ -1101,15 +1272,19 @@ def derivative_scores(T, h, bearing_em, pitch_em, info=None, amp=None, degrade=(
     x = left + wd / 2
     unit_h = 16 * EM_PER_H
     eff_of = lambda s, phi: s / (1 + phi / E2_DEG) / unit_h
+    info_idx = T.get("info_idx") if info is None else None     # INFO_MODE=word: the token's context column
+    if info is None:
+        info = T["info_ctx"] if INFO_MODE == "word" else T["info"]
     if fast and not words:
         key = (h, bearing_em, pitch_em, T["wf"][T["types"]].tobytes(), T["ends"].tobytes())
         ctx = fast_ctx(T, h, x, wd, pitch_em * em, eff_of, key)
-        return CF.score(MODEL, ctx, T["amp"] if amp is None else amp,
-                        T["info"] if info is None else info, T["pc"], T["grid"], T["letters"], degrade, T["types"])
-    return fixation_scores(x, wd, T["types"], T["letters"], T["info"] if info is None else info, T["pc"], T["grid"],
+        return CF.score(MODEL, ctx, T["amp"] if amp is None else amp, info, T["pc"], T["grid"], T["letters"], degrade,
+                        T["types"], info_idx=info_idx)
+    return fixation_scores(x, wd, T["types"], T["letters"], info, T["pc"], T["grid"],
                            h, T["amp"] if amp is None else amp, T["ends"], pitch_em * em,
                            lambda s, phi: s / (1 + phi / E2_DEG) / unit_h, degrade,
-                           T["spell"] if words else None, T["conf"], decoder=derivative_decoder(T) if words else None)
+                           T["spell"] if words else None, T["conf"], decoder=derivative_decoder(T) if words else None,
+                           info_idx=info_idx)
 
 
 eng_doxo_ratio = sum(len(re.findall(r"[A-Za-z][A-Za-z'’-]*", re.sub(r"<[^>]+>", " ", seg)))
@@ -1160,6 +1335,10 @@ for h in H_LADDER:
     row.update(degraded(lambda degrade: derivative_scores(T, h, row["extra_bearing_em"], row["line_pitch_em"],
                                                           degrade=degrade)))
     row["chosen"] = True
+    if INFO_MODE == "word":                               # the old measure of the same row, for comparison
+        row["bits_unigram"] = derivative_scores(T, h, row["extra_bearing_em"], row["line_pitch_em"], info=T["info"],
+                                                fast=True)["bits"]
+        row["ctx_stats"] = T["ctx_stats"]
     best_by_h[h] = (row, spec_of(r), T)
     print(f"  h {h:2} ({row['px_per_em']} px/em): {line(row)}; half acuity {row['half_acuity_bits']:.1f}, low "
           f"contrast {row['low_contrast_bits']:.1f} | {row['config']}, {row['side']}, x{row['scale']}, bearing "
