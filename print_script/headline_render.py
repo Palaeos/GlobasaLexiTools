@@ -121,6 +121,12 @@ if os.environ.get("CODA_CODE"):                       # reduced codas as fragmen
 # normal coda slot after the medial. Unset: the -n dot on the headline (what the saccade runs score by default).
 N_SLOT = os.environ.get("N_SLOT")
 N_DOT_W = float(os.environ.get("N_DOT_W", .15))
+# N_DOT_R (letter heights): the coda dot is a filled disc of this radius (3-tuple point (x, y, r) = a disc), N_DOT_GAP clear of
+# its onset and N_DOT_TRAIL before the next glyph (user 2026-12-09: fatter and further from its neighbours)
+N_DOT_R = float(os.environ.get("N_DOT_R", 0))
+N_DOT_GAP = float(os.environ.get("N_DOT_GAP", .08))
+N_DOT_TRAIL = float(os.environ.get("N_DOT_TRAIL", N_DOT_GAP))
+DOT_CY = .78
 N_SHAPES = {"stem": [[(.5, .4), (.5, 1.)]], "bar": [[(0., .78), (1., .78)]], "caret": [[(0., 1.), (.5, .55), (1., 1.)]],
             "dot": [[(.5, .78)]]}
 
@@ -162,7 +168,7 @@ def unit_lines(u, letters):
         x0 = w + float(os.environ.get("MED_GAP", FP.SLOT_SEP if os.environ.get("CODE_ASSIGN") else .08))
         # pushed: the coda takes the slot, the medial rises above it (SLOT_SEP clear of the coda's top) and may
         # overlap the vowel-marker band; the block then ends at the letter (the coda follows in the slot)
-        top = (min(yy for l in N_SHAPES[N_SLOT] for _, yy in l) if n_dot else min(yy for l in CODAS[coda][1] for _, yy in l)) if lift else 0.
+        top = ((DOT_CY - N_DOT_R if N_DOT_R and N_SLOT == "dot" else min(yy for l in N_SHAPES[N_SLOT] for _, yy in l)) if n_dot else min(yy for l in CODAS[coda][1] for _, yy in l)) if lift else 0.
         push = max(0., MED_H - (top - FP.SLOT_SEP)) if lift else 0.
         out += [[(x0 + x * MED_W * .76, y * MED_H - push) for x, y in l] for l in MED[med]]
         width = w if lift else x0 + MED_W * .76              # the slot's real right edge (gap included)
@@ -194,13 +200,22 @@ def unit_lines(u, letters):
         # user 2026-12-09: -n is a thin mark (dot) in the coda position; with a medial the medial is stacked above it
         # (same column, pushed up above); without one it takes a narrow coda slot (N_DOT_W letter widths) or, with
         # N_OVERLAP=1, no extra advance (over the block's right side)
+        disc = N_DOT_R and N_SLOT == "dot"
         if med:
             xs = w + float(os.environ.get("MED_GAP", FP.SLOT_SEP if os.environ.get("CODE_ASSIGN") else .08))
             cw = MED_W * .76                               # the medial's column
-            out += [[(xs + x * cw, yy) for x, yy in l] for l in N_SHAPES[N_SLOT]]
+            if disc:
+                out.append([(xs + cw / 2, DOT_CY, N_DOT_R)])
+                width = max(width, xs + max(cw, 2 * N_DOT_R + N_DOT_TRAIL))
+            else:
+                out += [[(xs + x * cw, yy) for x, yy in l] for l in N_SHAPES[N_SLOT]]
+                width = max(width, xs + cw)             # the block ends at its slot's right edge (the dot has no unit of its own)
         elif os.environ.get("N_OVERLAP") == "1":
             tw = .6 * w * (5 / 9)
             out += [[(w - tw + x * tw, yy) for x, yy in l] for l in N_SHAPES[N_SLOT]]
+        elif disc:
+            out.append([(w + N_DOT_GAP + N_DOT_R, DOT_CY, N_DOT_R)])
+            width = w + N_DOT_GAP + 2 * N_DOT_R + N_DOT_TRAIL
         else:
             cw = N_DOT_W * w
             out += [[(w + .02 + x * cw, yy) for x, yy in l] for l in N_SHAPES[N_SLOT]]
@@ -243,11 +258,13 @@ def render(text, letters, h, st, width_px, pitch_em):
             for mi, m in enumerate(w):
                 roof = None
                 for ui, (uw, ls, has_roof, _) in enumerate(m):
-                    pts = [[((x + gx * h) * SS, (y0 + gy * h) * SS) for gx, gy in l] for l in ls]
+                    pts = [[((x + gx * h) * SS, (y0 + gy * h) * SS) for gx, gy, *_ in l] for l in ls]
+                    rads = [l[0][2] * h * SS if len(l[0]) > 2 else None for l in ls]
                     FS["draw_glyph"](dr, [p for p in pts if len(p) > 1], 0, 0, 1, 1, h * SS, st)
-                    for p in pts:
+                    for p, rd_ in zip(pts, rads):
                         if len(p) == 1:
-                            dr.ellipse([p[0][0] - rdot, p[0][1] - rdot, p[0][0] + rdot, p[0][1] + rdot], fill=0)
+                            r_ = rd_ or rdot                  # a filled disc of the given radius, else the pen-width dot
+                            dr.ellipse([p[0][0] - r_, p[0][1] - r_, p[0][0] + r_, p[0][1] + r_], fill=0)
                     x_end = x + uw * h
                     nxt_roof = ui + 1 < len(m) and m[ui + 1][2]
                     if has_roof and os.environ.get("DRAWN_HEADLINE") == "1":   # the drawn variant (off: implicit)

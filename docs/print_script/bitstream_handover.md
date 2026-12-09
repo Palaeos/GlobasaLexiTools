@@ -696,3 +696,39 @@ in certification applies to any "optimality" claim. Credit v2 to its author; nev
 ### Commits (local, not pushed)
 51ffde0 saccade_info; 6bf7817 code_assign/code_certify; d94f999 headline_render/interim_render; 68140e6 v2_sets; bc70c20 block_code/coda_code fixes;
 b9a898f interim_render INTERIM_MED; plus this handover.
+
+### 2026-12-09 (evening): fat -n dot and vowel cells
+
+Setup: _pn2, new medials, STACK=1, SIDE_MEDIALS, INNER_CROWD=1, one seed (CI about +-1.4). The disc is modelled as concentric rings (DISC_STEP .045) plus a centre point, which may overpenalise large discs (fallback: ring model, not a true filled-disc reader).
+
+-n dot in the coda position, radius x gap (saccades per 100 words, .95 / .99). Comparison: caret overlap 68.5 / 77.8, mark above 69.6 / 79.0.
+
+| R | gap | .95 | .99 |
+|---|---|---|---|
+| .05 | .15 | 71.5 | 81.0 |
+| .07 | .08 | 71.7 | 82.0 |
+| .07 | .15 | 71.8 | 82.1 |
+| .07 | .30 | 72.7 | 81.6 |
+| .09 | .15 | 76.2 | 87.8 |
+| .10 | .08 | 78.5 | 89.9 |
+| .14 | .08 | 77.6 | 91.0 |
+| .14 | .15 | 76.8 | 88.2 |
+| .18 | .08 | 76.1 | 88.7 |
+
+A fatter dot is worse; a wider gap helps modestly. Best: R .05, gap .15, still about 3 saccades behind the caret.
+
+Vowel marks as line bit (tick present / free dot) x side bit (L/R), headline-sign mode, -n dot R .05 gap .15, vowel dot R .10. Cells from vowel_cells.py (co-plausibility; 8 tied best assignments, cost .234).
+
+| Variant | Signs | .95 | .99 |
+|---|---|---|---|
+| base | tick i/e, caret u/o (hand) | 70.2 | 80.9 |
+| a | i dot-L, e dot-R | 81.7 | 96.5 |
+| b | o dot-R, u dot-L | 71.6 | 83.3 |
+| c1 | i tick-L, e tick-R, o dot-L, u dot-R | 71.7 | 81.7 |
+| c2 | i tick-L, e dot-L, o tick-R, u dot-R | 71.7 | 82.4 |
+| c3 | i dot-L, e tick-L, o dot-R, u tick-R | 70.4 | 80.7 |
+| c4 | i dot-R, e tick-R, o dot-L, u tick-L | 70.9 | 81.1 |
+
+No dot code beats the current marks; c3 ties them. Dots for i/e (a) are clearly bad (the fat dot is crowded by the onset). Radius bracketing of the vowel dot (.07/.14) was not run.
+
+Confusion check (vowel_dot_check.py, V_DOT_R .10, all 21 onsets; 1-bit level 2.3e-3, 2-bit level 2.6e-5): dot vs no mark worst onset l 2.63e-5 (just at the 2-bit level, 0 onsets at 1-bit); line bit alone worst n 3.8e-4; both bits worst l 3.75e-5; tick vs no mark worst n 1.4e-3; vowel dot-R vs -n dot in the coda position worst l 5.3e-5 (clear). Side bit alone (dot-L vs dot-R) is at the 1-bit level for all 21 onsets (worst, the empty onset, 3.3e-2), as expected for a one-bit contrast. Not done: separate T/B-bar worst case beyond these per-onset maxima, and a key render of the best vowel variant or of the R .05 dot (headline_render lacks HS_SIGNS support).

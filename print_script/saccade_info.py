@@ -184,6 +184,8 @@ if os.environ.get("VOWEL_CODE"):
     SIGNS = (_vc["sizes"][_sz]["best"]["signs"], _vc["sizes"][_sz]["best"]["n"])
 elif os.environ.get("HAND_SIGNS") == "1":
     SIGNS = ({"a": None, **HS.HAND["signs"]}, HS.HAND["n"])
+if SIGNS and os.environ.get("HS_SIGNS"):          # vowel sign variants: {"i": "dot-L", ...} (headline_signs kinds + dot)
+    SIGNS[0].update(json.loads(os.environ["HS_SIGNS"]))
 if os.environ.get("ZONE_MIN") and not SIGNS:              # test: the mark layouts on a taller canvas
     _zone0, _zmin = zone, float(os.environ["ZONE_MIN"])
     zone = lambda h, scale: max(_zmin, _zone0(h, scale))   # noqa: E731
@@ -223,6 +225,8 @@ FP_SLOT_SEP = _FPs.SLOT_SEP                         # coda -> medial clearance
 
 
 def stack_w(coda):
+    if coda == "n" and DISC_MODE:
+        return max(SIDE_MED_W, DOT_SLOT_W)
     return SIDE_MED_W if coda == "n" else max(SIDE_MED_W, RWF * (N_MED_W if coda == "n" else 1.))
 
 
@@ -272,8 +276,42 @@ N_SHAPE = os.environ.get("N_SHAPE", "stem")
 N_OVERLAP = os.environ.get("N_OVERLAP", "0") == "1"
 N_SHAPES = {"stem": [[(.5, .4), (.5, 1.)]], "bar": [[(0., .78), (1., .78)]], "caret": [[(0., 1.), (.5, .55), (1., 1.)]],
             "dot": [[(.5, .78)]]}
+# N_DOT_R (letter heights; user 2026-12-09: the -n dot must be FATTER and spaced further from its neighbours): the dot is
+# a filled disc of that radius (concentric rings DISC_STEP apart + the centre, so the rasteriser and the reader see a
+# filled disc, not a pen-width spot), N_DOT_GAP clear of its own onset (separate coda glyph) and N_DOT_TRAIL before the
+# next glyph (default = the gap); the slot is (gap + 2R + trail) wide, which overrides N_THIN_W; stacked under a medial it
+# is centred in max(medial slot, that width). 0 = the old pen-width dot.
+N_DOT_R = float(os.environ.get("N_DOT_R", 0))
+N_DOT_GAP = float(os.environ.get("N_DOT_GAP", .08))
+N_DOT_TRAIL = float(os.environ.get("N_DOT_TRAIL", N_DOT_GAP))
+DISC_STEP = .045
+DISC_MODE = bool(N_DOT_R) and N_SHAPE == "dot"
+DOT_SLOT_W = (N_DOT_GAP + 2 * N_DOT_R + N_DOT_TRAIL) / ASPECT          # letter widths
+
+
+def disc_lines(cx_w, slotw, cy=.78):
+    """Filled disc of radius N_DOT_R letter heights centred cx_w letter widths into a slot slotw wide (unit coords)."""
+    out, r = [], N_DOT_R
+    while r > .01:
+        out.append([((cx_w + r / ASPECT * math.cos(t)) / slotw, cy + r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 17)])
+        r -= DISC_STEP
+    return out + [[(cx_w / slotw, cy)]]
+
+
+def n_lines(slotw, centred=True):
+    """-n sign lines in the unit box of a slot slotw letter widths wide."""
+    if DISC_MODE:
+        return disc_lines(slotw / 2 if centred else (N_DOT_GAP + N_DOT_R) / ASPECT, slotw)
+    return N_SHAPES[N_SHAPE]
+
+
+if DISC_MODE:
+    N_THIN_W = DOT_SLOT_W / RWF
 if N_CODA:
     CODA["n"] = CODA["n_thin"] = N_SHAPES[N_SHAPE]
+    if DISC_MODE:
+        CODA["n_thin"] = n_lines(DOT_SLOT_W, centred=False)
+        CODA["n"] = n_lines(RWF * N_MED_W)
 CODA_WF = lambda t: RWF * (N_THIN_W if t == "n_thin" else N_MED_W if t == "n" else 1.)
 LET_W = qap.get("widths", {})                            # letter widths / standard width (narrow onsets)
 MARK_ROWS = [r for r in json.load(open(os.path.join(OUT, "mark_optimizer.json"), encoding="utf8"))["runs"]
@@ -1334,28 +1372,32 @@ def block_glyph(key, h, scale):
     u, wl = block_w(key), LET_W.get(c, 1.)
     tr = lambda ls: [[(x * wl / u, (y + z) / rows) for x, y in l] for l in ls]
     out = tr(LET[c])
-    if SIGNS:
+    sign_out = []
+    if SIGNS:                                     # headline signs for the vowel / -n; slot medials, codas, -nc still drawn below
         v = next((m for m in marks if m in ("i", "e", "o", "u", "zero")), "a")
-        return out + tr(HS.sign_lines(SIGNS[0].get(v), SIGNS[1] if "-n" in marks else None, ASPECT * wl))
+        sign_out = tr(HS.sign_lines(SIGNS[0].get(v), SIGNS[1] if "-n" in marks else None, ASPECT * wl))
     stk = next((m[2:] for m in marks if m.startswith("c:")), None)
     if stk:                                           # coda in the medial's column, medial pushed up over it
         cw = stack_w(stk)
-        top = min(yy for l in CODA[stk] for _, yy in l)
+        top = min(yy for l in (n_lines(cw) if stk == "n" and DISC_MODE else CODA[stk]) for _, yy in l)
         push = min(max(0., SIDE_MED_H - (top - FP_SLOT_SEP)), z - .005)   # the zone above the letter holds it
     for mk in marks:
+        if SIGNS and mk in ("i", "e", "o", "u", "zero", "-n", "ay", "aw"):
+            continue                              # drawn as headline signs
         if mk.startswith("c:"):
-            out += [[((wl + x * cw) / u, (y + z) / rows) for x, y in l] for l in CODA[mk[2:]]]
+            out += [[((wl + x * cw) / u, (y + z) / rows) for x, y in l]
+                    for l in (n_lines(cw) if mk == "c:n" and DISC_MODE else CODA[mk[2:]])]
         elif stk and mk in SIDE_MED and SIDE_CFG[0]:
             out += [[((wl + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H - push + z) / rows) for x, y in l]
                     for l in SIDE_MED[mk]]
         elif mk == "-nc":                               # -n over the block's right side, coda zone (N_OVERLAP)
-            out += [[((wl - N_THIN_W * RWF + x * N_THIN_W * RWF) / u, (y + z) / rows) for x, y in l] for l in N_SHAPES[N_SHAPE]]
+            out += [[((wl - N_THIN_W * RWF + x * N_THIN_W * RWF) / u, (y + z) / rows) for x, y in l] for l in n_lines(N_THIN_W * RWF)]
         elif mk in SIDE_MED and SIDE_CFG[0]:
             out += [[((wl + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H + z) / rows) for x, y in l]
                     for l in SIDE_MED[mk]]
         else:
             out += tr(place(*MARKS[mk], h, scale, 0))
-    return out
+    return out + sign_out
 
 
 DER_CACHE = {}

@@ -8,6 +8,9 @@ Coordinates: x in letter widths (0..1 over the letter), y in letter heights (0 =
 """
 LIFT = .3                       # the implicit headline: signs stand this far above the letters
 TICK, CARET_W = .22, .3         # tick height / caret width, letter heights
+import math
+import os
+V_DOT_R = float(os.environ.get("V_DOT_R", .10))   # radius (letter heights) of a free vowel dot (kind "dot": no line, a filled disc)
 N_END, N_X = .55, .9            # with -n: the vowel sign ends at N_END; the -n sign stands at N_X (letter widths)
 X0, X1 = .12, .88
 VOWEL_SIGNS = ["dash", "tick-L", "tick-C", "tick-R", "caret-L", "caret-C", "caret-R"]
@@ -24,6 +27,15 @@ def _caret(xc, y, w):
     return [[(xc - hw, y), (xc, y - TICK), (xc + hw, y)]]
 
 
+def disc(xc, y, w, R, step=.045):
+    """A filled disc as concentric rings (x in letter widths, radius R letter heights) + its centre point."""
+    out, r = [], R
+    while r > .01:
+        out.append([(xc + r / w * math.cos(t), y + r * math.sin(t)) for t in [k * math.pi / 8 for k in range(17)]])
+        r -= step
+    return out + [[(xc, y)]]
+
+
 def sign_lines(v_sign, n_sign, w, lift=LIFT):
     """Polylines of a block's headline signs: v_sign (None = a) and n_sign (None = no -n), letter width w."""
     y = -lift
@@ -32,8 +44,12 @@ def sign_lines(v_sign, n_sign, w, lift=LIFT):
     if v_sign:
         kind, _, pos = v_sign.partition("-")
         hw = CARET_W / 2 / w
-        out.append([(X0, y), (x1, y)])
-        if kind == "tick":
+        if kind != "dot":
+            out.append([(X0, y), (x1, y)])
+        if kind == "dot":                         # line bit absent: a filled disc at the top left / right
+            xc = {"L": X0 + V_DOT_R / w, "C": (X0 + x1) / 2, "R": x1 - V_DOT_R / w}[pos]
+            out += disc(xc, y, w, V_DOT_R)
+        elif kind == "tick":
             out += _tick({"L": X0, "C": (X0 + x1) / 2, "R": x1}[pos], y, w)
         elif kind == "caret":
             out += _caret({"L": X0 + hw, "C": (X0 + x1) / 2, "R": x1 - hw}[pos], y, w)
