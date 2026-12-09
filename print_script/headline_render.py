@@ -58,7 +58,7 @@ if os.environ.get("VOWEL_CODE"):
 if os.environ.get("HS_SIGNS") and VSIGN is None:           # vowel sign variants on the hand design (as saccade_info HS_SIGNS)
     VSIGN = dict(HS.HAND["signs"])
     VSIGN.update(json.loads(os.environ["HS_SIGNS"]))
-    VSIGN_N = HS.HAND["n"]
+    VSIGN_N = os.environ.get("HS_N", HS.HAND["n"])
     if os.environ.get("V_DOT_R"):
         HS.V_DOT_R = float(os.environ["V_DOT_R"])
 SIDE = {"i": ("tick", .18), "e": ("tick", .82), "u": ("caret", .2), "o": ("caret", .8)}
@@ -365,6 +365,8 @@ if os.environ.get("KEY_OUT"):
         ("codas (slot right of the vowel)", [onset + "a" + c for c in "lrms"]),
         ("medial stacked above a coda (coda pushes the medial up)", [onset + "r" + "al", onset + "yam", onset + "was", onset + "lar"]),
         ("-n: a dot in the coda position, without / with a medial (stacked)", [onset + "an", onset + "ran", "ban", "bran"]),
+        ("zero sign (virama): alone on a letter (k, t), then rarer codas as a full letter + the zero sign (-k -t -p -b), and one with a medial",
+         [onset, "t" if "t" in letters else onset] + [onset + "a" + c for c in "ktpb"] + [onset + "rak"]),
         ("example blocks", ["kran", "tre", "bon", "kal", "nur", "sim"]),
     ]
     wcell, hh = int(h * 3.3), None

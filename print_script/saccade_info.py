@@ -186,6 +186,8 @@ elif os.environ.get("HAND_SIGNS") == "1":
     SIGNS = ({"a": None, **HS.HAND["signs"]}, HS.HAND["n"])
 if SIGNS and os.environ.get("HS_SIGNS"):          # vowel sign variants: {"i": "dot-L", ...} (headline_signs kinds + dot)
     SIGNS[0].update(json.loads(os.environ["HS_SIGNS"]))
+if SIGNS and os.environ.get("HS_N"):              # the -n sign above the line: dot (pen) / blob / tick / caret
+    SIGNS = (SIGNS[0], os.environ["HS_N"])
 if os.environ.get("ZONE_MIN") and not SIGNS:              # test: the mark layouts on a taller canvas
     _zone0, _zmin = zone, float(os.environ["ZONE_MIN"])
     zone = lambda h, scale: max(_zmin, _zone0(h, scale))   # noqa: E731
@@ -1514,6 +1516,17 @@ def derivative_tables(config, marks_spec, h, scale, ligs=()):
             dif = np.abs(out["info_ctx"] - out["info"][:, :, pairs[:, 1]])
             print(f"  CTX_TEST: |word tables - unigram tables| max {dif.max():.2e}, mean {dif.mean():.2e}", flush=True)
         print(f"  INFO_MODE=word tables ({config}, x{scale}): {st}", flush=True)
+    if os.environ.get("DIAG"):                      # per-type diagnostics of the -n dot blocks / codas (tables only)
+        dec = derivative_decoder(out) if os.environ.get("DIAG") == "2" else None
+        print("DIAG types:", len(cx), "n_envelopes:", out.get("n_envelopes"), flush=True)
+        names = [("blk", t) for t in btypes] + [("lig", t) for t in stypes] + [("coda", t) for t in ctypes]
+        for i, (k_, t_) in enumerate(names):
+            if "n" in str(t_) and (k_ == "coda" or "n" in str(t_)):
+                print(f"DIAG {k_} {t_}: cx {cx[i]:.3f} wf {out['wf'][i]:.3f} pc_mean {out['pc'][:, :, i].mean():.4f}"
+                      f" info_mean {out['info'][:, :, i].mean():.4f}", flush=True)
+        print(f"DIAG overall: mean pc {out['pc'].mean():.4f} mean info {out['info'].mean():.4f}", flush=True)
+        if os.environ.get("DIAG_EXIT"):
+            os._exit(0)
     DER_CACHE[key] = out
     return out
 
@@ -1616,6 +1629,8 @@ if os.environ.get("SIDE_MEDIALS") == "1":     # medials in their own thin slot (
             rows_by_layout[("vowels + -n + side medials",) + k_[1:]] = dict(r_, config="vowels + -n + side medials")
 if os.environ.get("ONLY_SIDE") == "1":              # score the side-medial layout only (stacked / slot geometry tests)
     rows_by_layout = {k_: r_ for k_, r_ in rows_by_layout.items() if "side medials" in k_[0]}
+if os.environ.get("FIX_SCALE"):                    # one mark scale for every candidate: the bits-based layout pick jumped between
+    rows_by_layout = {k_: r_ for k_, r_ in rows_by_layout.items() if abs(k_[2] - float(os.environ["FIX_SCALE"])) < 1e-9}   # x1.0 and x1.5 (saccades differ by ~6) as the dot size changed (2026-12-09)
 for h in H_LADDER:
     near = min({x[3] for x in rows_by_layout}, key=lambda v: abs(v - h))
     scored = []
@@ -1729,7 +1744,7 @@ if "saccades" in SECTIONS:
     SAC_CRITS = [float(v) for v in os.environ.get("SAC_CRITS", "").split(",") if v]
     SAC_SEEDS = int(os.environ.get("SAC_SEEDS", 2))
     SAC_CHUNKS = int(os.environ.get("SAC_CHUNKS", 0)) or None
-    SAC_TOP = int(os.environ.get("SAC_TOP", 2))
+    SAC_TOP = int(os.environ.get("SAC_TOP", 3))     # the proxy (bits per fixation) only prunes: the saccade count picks among the SAC_TOP best (user 2026-12-09)
     res["saccades"] = {"method": "rational_reader.py (header)", "crit": SAC_CRIT, "seeds": SAC_SEEDS,
                        "latin": [], "derivative": []}
 
@@ -1814,6 +1829,14 @@ if "saccades" in SECTIONS:
                           f" seeds {r['by_seed']}), regressions {r['regression_share']:.2f}, forced "
                           f"{r['forced_per_100_words']:.2f}, wrong {r['misidentified_per_100_words']:.2f}",
                           flush=True)
+        for cp in (SAC_CRITS or [SAC_CRIT]):               # the saccade count decides the layout (not bits per fixation)
+            for h in H_LADDER:
+                cands = [d for d in res["saccades"]["derivative"] if d["h"] == h and d["crit"] == cp]
+                if len(cands) > 1:
+                    b_ = min(cands, key=lambda d: d["saccades_per_100_words"])
+                    print(f"  saccades, derivative h {h}, crit {cp}: BEST of {len(cands)} layouts by saccade count "
+                          f"{b_['saccades_per_100_words']:.1f} per 100 words ({b_['config']}, {b_['side']}, x{b_['scale']}; "
+                          f"others {[round(d['saccades_per_100_words'], 1) for d in cands if d is not b_]})", flush=True)
 
 
 if "reference" not in SECTIONS:                   # no Classical / logographic references, no summary

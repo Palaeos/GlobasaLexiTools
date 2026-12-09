@@ -11,7 +11,9 @@ TICK, CARET_W = .22, .3         # tick height / caret width, letter heights
 import math
 import os
 V_DOT_R = float(os.environ.get("V_DOT_R", .10))   # radius (letter heights) of a free vowel dot (kind "dot": no line, a filled disc)
-N_END, N_X = .55, .9            # with -n: the vowel sign ends at N_END; the -n sign stands at N_X (letter widths)
+N_END, N_X = float(os.environ.get("HS_N_END", .55)), float(os.environ.get("HS_N_X", .9))   # (env: the -n-above clearance tests)
+N_BLOB_R = float(os.environ.get("HS_N_BLOB_R", .05))   # radius of the -n "blob" sign
+# with -n: the vowel sign ends at N_END; the -n sign stands at N_X (letter widths)
 X0, X1 = .12, .88
 VOWEL_SIGNS = ["dash", "tick-L", "tick-C", "tick-R", "caret-L", "caret-C", "caret-R"]
 N_SIGNS = ["dot", "tick", "caret"]
@@ -52,6 +54,8 @@ def sign_lines(v_sign, n_sign, w, lift=LIFT):
             out += _caret({"L": X0 + hw, "C": (X0 + x1) / 2, "R": x1 - hw}[pos], y, w)
     if n_sign == "dot":
         out.append([(N_X, y)])
+    elif n_sign == "blob":                        # a solid -n dot above the line (radius N_BLOB_R letter heights)
+        out += disc(N_X, y, w, N_BLOB_R)
     elif n_sign == "tick":
         out += _tick(N_X, y, w)
     elif n_sign == "caret":
