@@ -55,6 +55,12 @@ if os.environ.get("VOWEL_CODE"):
     HS.TICK, HS.CARET_W = float(_sz), 1.36 * float(_sz)
     VSIGN, VSIGN_N = _vc["sizes"][_sz]["best"]["signs"], _vc["sizes"][_sz]["best"]["n"]
     print(f"vowel signs (tick {_sz}): {VSIGN}, -n {VSIGN_N}", flush=True)
+if os.environ.get("HS_SIGNS") and VSIGN is None:           # vowel sign variants on the hand design (as saccade_info HS_SIGNS)
+    VSIGN = dict(HS.HAND["signs"])
+    VSIGN.update(json.loads(os.environ["HS_SIGNS"]))
+    VSIGN_N = HS.HAND["n"]
+    if os.environ.get("V_DOT_R"):
+        HS.V_DOT_R = float(os.environ["V_DOT_R"])
 SIDE = {"i": ("tick", .18), "e": ("tick", .82), "u": ("caret", .2), "o": ("caret", .8)}
 MED = {"r": [[(.15, 1.), (.85, 0.)]], "l": [[(.15, 0.), (.85, 1.)]], "y": [[(0., 1.), (.5, 0.), (1., 1.)]],
        "w": [[(.5 + .5 * math.cos(t), .5 + .5 * math.sin(t)) for t in [k * math.pi / 6 for k in range(13)]]]}
@@ -181,10 +187,11 @@ def unit_lines(u, letters):
     # with -n the vowel sign ends at N_END and the dot sits at N_X (user, 2026-12-08: "the anusvara overlapping with
     # the vowel marker": at .66 / .9 the dot, ~2.6 strokes wide, fused with the tick or caret of e / o)
     if VSIGN is not None:                                   # searched signs (vowel_code.py, headline_signs.py)
-        out += [[(x * w, yy) for x, yy in l] for l in HS.sign_lines(VSIGN.get(v), VSIGN_N if n else None, w, LIFT)]
-        return width, out, None
+        out += [[(x * w, yy) for x, yy in l] for l in HS.sign_lines(VSIGN.get(v), VSIGN_N if n and not N_SLOT else None, w, LIFT)]
+        if not (n and N_SLOT):
+            return width, out, None
     x0, x1 = w * .12, (w * N_END if n else w * .88)
-    if v == "zero" or v in SIDE:
+    if VSIGN is None and (v == "zero" or v in SIDE):
         if v == "zero":
             out.append([(x0, y), (x1, y)])
         else:
@@ -260,6 +267,9 @@ def render(text, letters, h, st, width_px, pitch_em):
                 for ui, (uw, ls, has_roof, _) in enumerate(m):
                     pts = [[((x + gx * h) * SS, (y0 + gy * h) * SS) for gx, gy, *_ in l] for l in ls]
                     rads = [l[0][2] * h * SS if len(l[0]) > 2 else None for l in ls]
+                    for k_, l in enumerate(ls):           # solid blobs from the signs (n identical points, radius (n - 2) / 100)
+                        if len(l) >= 3 and len(l[0]) == 2 and all(tuple(q) == tuple(l[0]) for q in l):
+                            pts[k_], rads[k_] = pts[k_][:1], (len(l) - 2) / 100. * h * SS
                     FS["draw_glyph"](dr, [p for p in pts if len(p) > 1], 0, 0, 1, 1, h * SS, st)
                     for p, rd_ in zip(pts, rads):
                         if len(p) == 1:

@@ -28,12 +28,9 @@ def _caret(xc, y, w):
 
 
 def disc(xc, y, w, R, step=.045):
-    """A filled disc as concentric rings (x in letter widths, radius R letter heights) + its centre point."""
-    out, r = [], R
-    while r > .01:
-        out.append([(xc + r / w * math.cos(t), y + r * math.sin(t)) for t in [k * math.pi / 8 for k in range(17)]])
-        r -= step
-    return out + [[(xc, y)]]
+    """A solid disc: ONE blob line (round(R * 100) + 2 identical points; human_reader.split_blobs reads it as an
+    isotropic blob, the renderer fills it). Replaces the concentric-ring model (user 2026-12-09: rings were wrong)."""
+    return [[(xc, y)] * (round(R * 100) + 2)]
 
 
 def sign_lines(v_sign, n_sign, w, lift=LIFT):

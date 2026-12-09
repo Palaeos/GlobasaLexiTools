@@ -77,9 +77,64 @@ def _splat(points, grid, weights=None):
     return (k * (np.ones(len(P)) if weights is None else np.array(weights))[:, None]).sum(0)
 
 
+# ---- solid blobs (user 2026-12-09: a filled dot is ONE blob, not a set of ring strokes). A blob is written in a glyph's
+# line list as a line of n >= 3 IDENTICAL points (x, y): its radius in letter heights is (n - 2) / 100 (survives every
+# point transform, mirror and turn). The reader treats it as an isotropic, energy-only response: no curves, no
+# terminations, no intersections, but equal weight in all four line-orientation channels at its centre (the
+# orientation-averaged response of a centre-surround / DoG "blob" detector: Marr & Hildreth 1980; blob detection in
+# early vision, Lindeberg 1998; V1 cells for dots/spots, Hubel & Wiesel; radiating-ink "energy" channels as in the
+# Gabor-energy models of letter perception, Watson & Ahumada 2005). CALIBRATION: the weight per orientation channel is
+# BLOB_NORM x (ink area / area of a pen-width dot), BLOB_NORM = 1.5 / 2 so that a blob of the pen dot's own area has the
+# descriptor norm of the old pen-width dot (a 1-point line = a termination, weight 1.5; 4 equal channels have norm
+# 2 x weight). The pen-width dot itself is untouched by this code path. Linear in area (no saturation).
+BLOB_PW = 1.                    # pen width, px
+BLOB_NORM = .75
+
+
+def is_blob(l):
+    return len(l) >= 3 and all(tuple(q) == tuple(l[0]) for q in l)
+
+
+def blob_radius(l):
+    return (len(l) - 2) / 100.
+
+
+def split_blobs(lines):
+    """(plain lines, [(x, y, R letter heights)])."""
+    plain, blobs = [], []
+    for l in lines:
+        if is_blob(l):
+            blobs.append((float(l[0][0]), float(l[0][1]), blob_radius(l)))
+        else:
+            plain.append(l)
+    return plain, blobs
+
+
+def blob_vec(blobs, w, h, gw=None, gh=None):
+    """The descriptor contribution of blobs (see above): equal weight in the 4 line-orientation channels (length d = 10 x nodes)."""
+    grid = _grid(gw or w, gh or h)
+    out = np.zeros(10 * len(grid), np.float32)
+    if not blobs:
+        return out
+    yf = Y_FRAC
+    scale = np.array([w, h * yf], dtype=float)
+    pts = [np.array([x, y / yf]) * scale for x, y, _ in blobs]
+    wts = [BLOB_NORM * math.pi * (r * h * yf) ** 2 / (math.pi * (BLOB_PW / 2) ** 2) for _, _, r in blobs]
+    one = FEATURE_W["lines"] * _splat(pts, grid, wts) * (GRID_PITCH / GRID_PX)
+    for b_ in range(4):
+        out[b_ * len(grid):(b_ + 1) * len(grid)] = one
+    return out
+
+
 def struct_desc(lines, w=CW, h=CH, gw=None, gh=None):
     """Ten located features of a letter (see above) on the pixel grid of a w x h px zone (gw x gh: a common
-    canvas for letters of different widths)."""
+    canvas for letters of different widths). Blob lines (see above) add their isotropic energy."""
+    lines, blobs = split_blobs(lines)
+    bv = blob_vec(blobs, w, h, gw, gh) if blobs else 0.
+    return _struct_desc(lines, w, h, gw, gh) + bv
+
+
+def _struct_desc(lines, w=CW, h=CH, gw=None, gh=None):
     grid = _grid(gw or w, gh or h)
     if Y_FRAC != 1.:                                   # y in letter heights (see Y_FRAC)
         h = h * Y_FRAC
@@ -176,7 +231,15 @@ def _params():
 
 
 def _tuples(lines):
-    return [[(float(x), float(y)) for x, y in l] for l in lines]
+    """Lines for the Rust reader: blobs are left out (added in Python, see blob_vec; callers use desc_with_blobs)."""
+    return [[(float(x), float(y)) for x, y in l] for l in lines if not is_blob(l)]
+
+
+def desc_with_blobs(fast, lines, w, h, gw, gh, params):
+    """One descriptor via the Rust reader plus the blob energy (Python)."""
+    plain, blobs = split_blobs(lines)
+    d = np.asarray(fast.reader_desc(_tuples(plain), float(w), float(h), float(gw), float(gh), params), np.float32)
+    return d + blob_vec(blobs, w, h, gw, gh) if blobs else d
 
 
 def confusion(ls_list, sizes, gw, gh, cx=None, noise=None, force_python=False):
@@ -188,7 +251,7 @@ def confusion(ls_list, sizes, gw, gh, cx=None, noise=None, force_python=False):
     n = len(ls_list)
     cx = np.ones(n) if cx is None else np.asarray(cx, float)
     tw = [wgt for _, wgt in line_transforms([[(0., 0.), (1., 1.)]])]
-    fast = None if force_python else _fast()
+    fast = None if force_python or any(is_blob(l) for ls in ls_list for l in ls) else _fast()   # blobs: Python reader
     if fast is not None and len(tw) == 6:
         m = fast.reader_conf([_tuples(l) for l in ls_list], [(float(w_), float(h_)) for w_, h_ in sizes],
                              float(gw), float(gh), [float(c) for c in cx], [float(t) for t in tw], float(noise),

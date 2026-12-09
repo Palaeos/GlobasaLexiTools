@@ -82,7 +82,7 @@ from collections import Counter, OrderedDict
 
 import numpy as np
 import scipy.special
-from PIL import ImageFont
+from PIL import ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -290,12 +290,9 @@ DOT_SLOT_W = (N_DOT_GAP + 2 * N_DOT_R + N_DOT_TRAIL) / ASPECT          # letter 
 
 
 def disc_lines(cx_w, slotw, cy=.78):
-    """Filled disc of radius N_DOT_R letter heights centred cx_w letter widths into a slot slotw wide (unit coords)."""
-    out, r = [], N_DOT_R
-    while r > .01:
-        out.append([((cx_w + r / ASPECT * math.cos(t)) / slotw, cy + r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 17)])
-        r -= DISC_STEP
-    return out + [[(cx_w / slotw, cy)]]
+    """Solid disc of radius N_DOT_R letter heights centred cx_w letter widths into a slot slotw wide (unit coords): ONE blob
+    line (n identical points, radius (n - 2) / 100; human_reader.split_blobs), read as an isotropic blob, not rings."""
+    return [[(cx_w / slotw, cy)] * (round(N_DOT_R * 100) + 2)]
 
 
 def n_lines(slotw, centred=True):
@@ -483,11 +480,14 @@ def _reader_dists(glyphs, sizes, gw, gh):
         flat, d = FAST.reader_descs([HR._tuples(g) for g in glyphs], [(float(w), float(h)) for w, h in sizes],
                                     float(gw), float(gh), pr, 6)
         A = np.asarray(flat, np.float32).reshape(6, len(glyphs), d)
+        for gi, g in enumerate(glyphs):                  # blobs (solid dots) are added in Python: isotropic energy
+            if any(HR.is_blob(l) for l in g):
+                for t, tg in enumerate(transformed(g)):
+                    A[t, gi] += HR.blob_vec(HR.split_blobs(tg)[1], sizes[gi][0], sizes[gi][1], gw, gh)
         s2 = (A[0] * A[0]).sum(1)
         return np.stack([np.sqrt(np.maximum(s2[:, None] + (A[t] * A[t]).sum(1)[None, :] - 2 * A[0] @ A[t].T, 0))
                          for t in range(6)])
-    desc = lambda ls, w, h: np.asarray(FAST.reader_desc(HR._tuples(ls), float(w), float(h), float(gw), float(gh), pr),
-                                       np.float32)
+    desc = lambda ls, w, h: HR.desc_with_blobs(FAST, ls, w, h, gw, gh, pr)
     S = np.stack([desc(g, w, h) for g, (w, h) in zip(glyphs, sizes)])
     s2 = (S * S).sum(1)
     tr = [transformed(g) for g in glyphs]
@@ -615,9 +615,19 @@ def lookup(tab, grid, eff, m, types):
             + (1 - u) * v * tab[i0, j0 + 1, types] + u * v * tab[i0 + 1, j0 + 1, types])
 
 
-def complexity(lines, w, h, ref=1.):
+def complexity(lines, w, h, ref=1., yf=None):
+    """Perimetric complexity of the drawn glyph; blobs (solid dots) are painted as filled discs (radius in letter
+    heights = R h yf, yf = letter height / canvas height)."""
     pen = max(1, int(round(TX.LATIN_STROKE * XH_EM * 128)))
-    ink = np.asarray(TE.draw(lines, False, w=int(round(w)), h=int(round(h)), pen=pen, m=12)) < 128
+    plain, blobs = HR.split_blobs(lines)
+    img = TE.draw(plain, False, w=int(round(w)), h=int(round(h)), pen=pen, m=12)
+    if blobs:
+        dr = ImageDraw.Draw(img)
+        yf = HR.Y_FRAC if yf is None else yf
+        for x, y, r in blobs:
+            rp = r * h * yf
+            dr.ellipse([12 + x * w - rp, 12 + y * h - rp, 12 + x * w + rp, 12 + y * h + rp], fill=0)
+    ink = np.asarray(img) < 128
     return TX.perimetric(ink) / ref if lines else 1.
 
 
@@ -1379,7 +1389,8 @@ def block_glyph(key, h, scale):
     stk = next((m[2:] for m in marks if m.startswith("c:")), None)
     if stk:                                           # coda in the medial's column, medial pushed up over it
         cw = stack_w(stk)
-        top = min(yy for l in (n_lines(cw) if stk == "n" and DISC_MODE else CODA[stk]) for _, yy in l)
+        top = min((l[0][1] - HR.blob_radius(l)) if HR.is_blob(l) else min(yy for _, yy in l)
+                  for l in (n_lines(cw) if stk == "n" and DISC_MODE else CODA[stk]))
         push = min(max(0., SIDE_MED_H - (top - FP_SLOT_SEP)), z - .005)   # the zone above the letter holds it
     for mk in marks:
         if SIGNS and mk in ("i", "e", "o", "u", "zero", "-n", "ay", "aw"):
@@ -1459,11 +1470,11 @@ def derivative_tables(config, marks_spec, h, scale, ligs=()):
     bws = [block_w(t) for t in btypes]
     # glyphs are in canvas fractions: drawn as they are on the ref_h x gh_rel canvas (a former y x gh_rel stretched
     # letters by gh_rel^2 and clipped them, so a taller blank zone lowered complexity and crowding)
-    cx_b = [complexity(g, ref_h * ASPECT * u_, ref_h * gh_rel, LAT_REF_CX) for g, u_ in zip(glyphs, bws)]
+    cx_b = [complexity(g, ref_h * ASPECT * u_, ref_h * gh_rel, LAT_REF_CX, yf=1. / gh_rel) for g, u_ in zip(glyphs, bws)]
     grid = np.geomspace(2.5, 1.05 * max(H_LADDER) / EM_PER_H, N_SIZES) / 16
     sg = [lig_glyph(t, h, scale) for t in stypes]
     lw = [lig_width(t) for t in stypes]
-    cx_b += [complexity(g, ref_h * ASPECT * u, ref_h * gh_rel, LAT_REF_CX) for g, u in zip(sg, lw)]
+    cx_b += [complexity(g, ref_h * ASPECT * u, ref_h * gh_rel, LAT_REF_CX, yf=1. / gh_rel) for g, u in zip(sg, lw)]
     scount = Counter(t for kind, t, _ in seq if kind == "lig")
     gw_b = w_u * max([1.] + lw + bws)
     b_part = (glyphs + sg, [(w_u * u_, unit_h * gh_rel) for u_ in bws] + [(w_u * u, unit_h * gh_rel) for u in lw],
