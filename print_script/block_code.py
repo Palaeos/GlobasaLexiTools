@@ -174,7 +174,7 @@ def audit(lift, gap):
                 pairs.append((with_f, letter_lines(x) + ml))
                 keys.append(("vowel", vm))
             for mm in MARK:
-                pairs.append((with_f, letter_lines(x) + medial_lines(mm, gap)))
+                pairs.append((with_f, letter_lines(x) + medial_lines((mm,), gap)))
                 keys.append(("medial", mm))
         lk = pair_likeness(pairs, canvas(lift, gap))
         acc = defaultdict(list)
@@ -289,7 +289,9 @@ uncrowded = {k for k in range(1, nb) if names_b[k] == "dot" or
              (lambda g, d: g >= GAP_MIN and d <= DENS_MAX)(*FP.crowding(names_b[k], SLOT_W, MED_H, _rnd))}
 print(f"crowding report (not a filter: the slot frame rules crowding out): gap >= {GAP_MIN:.3f} and density <= "
       f"{DENS_MAX:.2f} hold for {len(uncrowded)} of {nb - 1} markers", flush=True)
-far = [k for k in range(1, nb) if ML[0, k] < HARD2]
+# MED_LEVEL=1 (user 2026-12-09: >= 1 coarse bit between any two medials; only competing pairs need separating)
+HARD_M = HARD1 if os.environ.get("MED_LEVEL") == "1" else HARD2
+far = [k for k in range(1, nb) if ML[0, k] < HARD_M]
 solo = {m: {k: WMED.get((m, "none"), 0.) * ML[0, k] * 1e3 + cx_cost(m, size[k])
             + 10 * reserve_f(names_b[k]) for k in far} for m in "rylw"}
 cand_sorted = {m: sorted(far, key=solo[m].get) for m in "rylw"}
@@ -312,7 +314,7 @@ def dfs(i, chosen, cost):
         ok = True
         for m2, k2 in chosen.items():
             wv = WMED.get(tuple(sorted((m, m2))), 0.) or WMED.get((m, m2), 0.) or WMED.get((m2, m), 0.)
-            if k == k2 or (wv and ML[k, k2] >= HARD2):
+            if k == k2 or (wv and ML[k, k2] >= HARD_M):
                 ok = False
                 break
             add += wv * ML[k, k2] * 1e3

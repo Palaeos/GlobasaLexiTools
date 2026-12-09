@@ -39,8 +39,9 @@ INK = FP.INK
 GAP = FP.SLOT_SEP                                    # letter -> coda: the slot separation (implicit crowding)
 PX_H = [12, 9, 7]
 
-ca = json.load(open(os.environ.get("CODE_ASSIGN", os.path.join(OUT, "code_assign_block.json")), encoding="utf8"))
-row = ca["results"][int(os.environ.get("CODE_ROW", len(ca["results"]) - 1))]
+# default: the current joint set (code_assign_block.json is stale: it predates the feature_params renames, 'O' ring code)
+ca = json.load(open(os.environ.get("CODE_ASSIGN", os.path.join(OUT, "code_assign_nb2.json")), encoding="utf8"))
+row = ca["results"][int(os.environ.get("CODE_ROW", 0))]
 LETTERS = {c: FP.parse(v) for c, v in row["letters"].items()}
 fc = json.load(open(os.path.join(OUT, "feature_code.json"), encoding="utf8"))
 BITS = fc["bits"]
