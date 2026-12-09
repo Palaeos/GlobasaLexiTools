@@ -101,7 +101,7 @@ class _Model:
 
 
 MODEL = _Model()
-INNER_CROWD = os.environ.get("INNER_CROWD", "0") == "1"   # within-glyph crowding between parts (Hangul section header)
+INNER_CROWD = os.environ.get("INNER_CROWD", "1") == "1"   # default 1 (DECISIONS 2026-12-09; INNER_CROWD=0 reproduces older runs); within-glyph crowding between parts (Hangul section header)
 INNER_TAB = None                                         # per-type part pairs of the glyph set being scored
 
 
@@ -204,13 +204,33 @@ SIDE_MED = {"r-": [[(.15, 1.), (.85, 0.)]], "l-": [[(.15, 0.), (.85, 1.)]], "y-"
 # l = w (ring): slot_entropy.py finds r/y and l/w never in competition in the lexicon (the word decides); hand = above
 if os.environ.get("SIDE_MED_SET") == "shared":
     SIDE_MED["y-"], SIDE_MED["l-"] = SIDE_MED["r-"], SIDE_MED["w-"]
+if os.environ.get("MED_MARKERS"):                  # medial signs chosen by block_code.py (feature codes on the slot frame)
+    import feature_params as _FPm
+    _mm = json.load(open(os.environ["MED_MARKERS"], encoding="utf8"))["medial_markers"]
+    for _m, _code in _mm["markers"].items():
+        SIDE_MED[_m + "-"] = [[tuple(p) for p in l] for l in _FPm.realize(_code, {"round": float(_mm.get("round", True))})]
 CONFIGS = dict(CONFIGS)
 CONFIGS["vowels + -n + side medials"] = CONFIGS["vowels + -n"] + list(SIDE_MED)
+
+
+# STACK=1 (user 2026-12-09): a block with a medial AND a coda (l r m s, -n) has the coda in the medial's column, the
+# medial stacked above it (same horizontal position); the coda pushes the medial up into the vowel-marker band
+# (headline_render MED_LIFT) so the two never overlap; one glyph (marks "c:<coda>"), no separate coda advance. The slot is as
+# wide as the wider of the medial slot and the coda (the -n dot is narrow: it takes the medial's width).
+STACK = os.environ.get("STACK", "0") == "1"
+import feature_params as _FPs                       # noqa: E402
+FP_SLOT_SEP = _FPs.SLOT_SEP                         # coda -> medial clearance
+
+
+def stack_w(coda):
+    return SIDE_MED_W if coda == "n" else max(SIDE_MED_W, RWF * (N_MED_W if coda == "n" else 1.))
 
 
 def block_w(key):
     """Width of a block type in letter widths (narrow onsets narrower; wider with a side medial)."""
     wl = LET_W.get(key[0], 1.)
+    if any(m.startswith("c:") for m in key[1]) and SIDE_CFG[0]:
+        return wl + stack_w(next(m[2:] for m in key[1] if m.startswith("c:")))
     return wl + SIDE_MED_W if any(m in SIDE_MED for m in key[1]) and SIDE_CFG[0] else wl
 
 
@@ -244,8 +264,16 @@ CODA = {c: f["lines"] for c, f in qap["coda"]["forms"].items()}
 # the coda width RWF: N_THIN_W without a medial, N_MED_W with one (outer-loop variables scored by saccades).
 N_CODA = os.environ.get("N_CODA", "0") == "1"
 N_THIN_W, N_MED_W = float(os.environ.get("N_THIN_W", .35)), float(os.environ.get("N_MED_W", 1.))
+# N_SHAPE: the -n sign drawn in the coda slot (user 2026-12-09: a thin MARK-like sign, not a coda codeword): stem (first
+# test), bar / caret / dot (the mark shapes of mark_optimizer, in the coda zone y .55..1). N_OVERLAP=1: in a block
+# without a medial the -n is drawn over the block's own right side (zero extra advance, mark "-nc", width N_THIN_W *
+# RWF letters, inside the block canvas); with a medial it stays a separate coda glyph of normal width (N_MED_W).
+N_SHAPE = os.environ.get("N_SHAPE", "stem")
+N_OVERLAP = os.environ.get("N_OVERLAP", "0") == "1"
+N_SHAPES = {"stem": [[(.5, .4), (.5, 1.)]], "bar": [[(0., .78), (1., .78)]], "caret": [[(0., 1.), (.5, .55), (1., 1.)]],
+            "dot": [[(.5, .78)]]}
 if N_CODA:
-    CODA["n"] = CODA["n_thin"] = [[(.5, .4), (.5, 1.)]]
+    CODA["n"] = CODA["n_thin"] = N_SHAPES[N_SHAPE]
 CODA_WF = lambda t: RWF * (N_THIN_W if t == "n_thin" else N_MED_W if t == "n" else 1.)
 LET_W = qap.get("widths", {})                            # letter widths / standard width (narrow onsets)
 MARK_ROWS = [r for r in json.load(open(os.path.join(OUT, "mark_optimizer.json"), encoding="utf8"))["runs"]
@@ -270,7 +298,12 @@ def element_glyphs(els, K):
             elif e[0] == "B":
                 on, med, v, fin = e[1] or "∅", e[2], e[3], e[4]
                 marks, _ = mark_state((med, v, fin if fin in (("y", "w") if N_CODA else ("n", "y", "w")) else ""), K)
-                n_vowel = 1 + ("-n" in marks) + (fin in ("y", "w") and "a" + fin in marks)
+                if N_CODA and N_OVERLAP and fin == "n" and not med and v != "zero":
+                    marks = tuple(sorted(marks + ("-nc",)))
+                stacked = bool(STACK and med and v != "zero" and (fin in CODA or (N_CODA and fin == "n")) and fin not in ("y", "w"))
+                if stacked:
+                    marks = tuple(sorted(marks + ("c:" + fin,)))
+                n_vowel = 1 + stacked + ("-n" in marks) + ("-nc" in marks) + (fin in ("y", "w") and "a" + fin in marks)
                 if med and med + "-" not in K:          # medial as its own letter: it carries the block's marks
                     seq.append(("full", (on, ("zero",)), on != "∅"))
                     seq.append(("full", (med, marks), 1 + n_vowel))
@@ -278,7 +311,9 @@ def element_glyphs(els, K):
                     seq.append(("full", (on, marks), (on != "∅") + bool(med) + n_vowel))
                 if fin in ("y", "w") and "a" + fin not in marks:
                     seq.append(("full", (fin, ("zero",)), 1))
-                if N_CODA and fin == "n":
+                if stacked or (N_CODA and fin == "n" and "-nc" in marks):
+                    pass
+                elif N_CODA and fin == "n":
                     seq.append(("coda", "n" if med else "n_thin", 1))
                 elif fin in CODA:
                     seq.append(("coda", fin, 1))
@@ -672,7 +707,7 @@ print(f"KAPPA {KAPPA:.3f} (fitted on {KAPPA_CAL}): trigram span {CAL_BITS:.1f} b
 #     central / peripheral ratio of span bits is compared with (2). Glyphs: Noto Sans CJK (KR face for Hangul, TC for
 #     Chinese) skeletons, full-width; Latin DejaVu. Character size: Latin x-height 1 deg; CJK em 1 deg (assumed).
 #     Complex Chinese: 26 common traditional characters of >= 15 strokes (chosen here, not the paper's list).
-#     INNER_CROWD (env, default 0): crowding between the parts of one glyph (its connected skeleton pieces), with the
+#     INNER_CROWD (env, default 1): crowding between the parts of one glyph (its connected skeleton pieces), with the
 #     same Bouma law in the direction joining the parts, added to the load (applies to Hangul jamo, derivative marks).
 def _skel(chars, index, px=64, screen=16):
     import hashlib
@@ -1288,7 +1323,7 @@ def spell(key):
         return on
     med = "".join(m[0] for m in marks if m.endswith("-") and m != "-n")
     v = next((m for m in marks if m in VOWEL_MARKS or m in ("ay", "aw")), "a")
-    return on + med + v + ("n" if "-n" in marks else "")
+    return on + med + v + ("n" if "-n" in marks or "-nc" in marks else "") + "".join(m[2:] for m in marks if m.startswith("c:"))
 
 
 def block_glyph(key, h, scale):
@@ -1302,8 +1337,20 @@ def block_glyph(key, h, scale):
     if SIGNS:
         v = next((m for m in marks if m in ("i", "e", "o", "u", "zero")), "a")
         return out + tr(HS.sign_lines(SIGNS[0].get(v), SIGNS[1] if "-n" in marks else None, ASPECT * wl))
+    stk = next((m[2:] for m in marks if m.startswith("c:")), None)
+    if stk:                                           # coda in the medial's column, medial pushed up over it
+        cw = stack_w(stk)
+        top = min(yy for l in CODA[stk] for _, yy in l)
+        push = min(max(0., SIDE_MED_H - (top - FP_SLOT_SEP)), z - .005)   # the zone above the letter holds it
     for mk in marks:
-        if mk in SIDE_MED and SIDE_CFG[0]:
+        if mk.startswith("c:"):
+            out += [[((wl + x * cw) / u, (y + z) / rows) for x, y in l] for l in CODA[mk[2:]]]
+        elif stk and mk in SIDE_MED and SIDE_CFG[0]:
+            out += [[((wl + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H - push + z) / rows) for x, y in l]
+                    for l in SIDE_MED[mk]]
+        elif mk == "-nc":                               # -n over the block's right side, coda zone (N_OVERLAP)
+            out += [[((wl - N_THIN_W * RWF + x * N_THIN_W * RWF) / u, (y + z) / rows) for x, y in l] for l in N_SHAPES[N_SHAPE]]
+        elif mk in SIDE_MED and SIDE_CFG[0]:
             out += [[((wl + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H + z) / rows) for x, y in l]
                     for l in SIDE_MED[mk]]
         else:
@@ -1514,6 +1561,8 @@ if os.environ.get("SIDE_MEDIALS") == "1":     # medials in their own thin slot (
     for k_, r_ in list(rows_by_layout.items()):
         if k_[0] == "vowels + -n":
             rows_by_layout[("vowels + -n + side medials",) + k_[1:]] = dict(r_, config="vowels + -n + side medials")
+if os.environ.get("ONLY_SIDE") == "1":              # score the side-medial layout only (stacked / slot geometry tests)
+    rows_by_layout = {k_: r_ for k_, r_ in rows_by_layout.items() if "side medials" in k_[0]}
 for h in H_LADDER:
     near = min({x[3] for x in rows_by_layout}, key=lambda v: abs(v - h))
     scored = []
