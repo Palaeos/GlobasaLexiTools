@@ -516,7 +516,7 @@ if BLOCK_CROWD:
     _ch, _cwf = float(_cc.get("coda_h", 1.)), float(_cc.get("coda_w", 5 / 9))
     _cf = {c: (v if isinstance(v, str) else v.get("code")) for c, v in (_cc.get("codas") or _cc.get("assignment")).items()}
     CODA_L = {c: [[(x * ASPECT * _cwf, 1 - _ch + y * _ch) for x, y in l] for l in FP.realize(v)] for c, v in _cf.items()}
-    _sg = {"mark_state": _ns["mark_state"], "CODA": CODA_L}
+    _sg = {"mark_state": _ns["mark_state"], "CODA": CODA_L, "N_CODA": False}   # code_assign: -n stays a mark
     for _node in _ast.parse(open(os.path.join(HERE, "saccade_info.py"), encoding="utf8").read()).body:
         if isinstance(_node, _ast.FunctionDef) and _node.name == "element_glyphs":
             exec(compile(_ast.Module([_node], []), "saccade_info.py", "exec"), _sg)
