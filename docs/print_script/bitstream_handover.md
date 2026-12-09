@@ -785,3 +785,36 @@ c4 with R .14 (66.1 / 74.2) is the best script score so far (_pn2 68.2 / 77.7; _
 vowel_dot_check.py (blobs, int64 fix, out/vowel_dot_check_r{R}.json written, per-onset worst case for the 18 onsets with a T or B bar; likeness vs 1-bit 2.3e-3 / 2-bit 2.6e-5):
 R .10: dot vs no mark worst s (RB) 2.4e-4 (between levels); line bit worst n (LTMB~) 1.3e-5; both bits worst n 8.8e-6; vowel dot-R vs -n dot worst s (RB) 1.8e-4. R .14: dot vs none 1.4e-11, line bit 8.5e-12, both bits 4.1e-12, dot vs -n dot 1.4e-10 (the -n dot is R .05, the vowel dot R .14: size differs). The side bit alone (L vs R) stays at the 1-bit level on all 21 onsets (worst, the empty onset, 3.3e-2), as for ticks. The worst onsets with T or B bars are s (RB) and n (LTMB~): both separate cleanly at R .14, nothing is confusable.
 Keys: out/interim/05_pn2_solid_ndot(_key).png (solid -n R .07 gap .15) and 06_pn2_solid_vowels_c4(_key).png (c4, vowel dot R .14, -n dot R .05; not committed, images). headline_render now has HS_SIGNS / V_DOT_R support and draws blobs filled.
+
+### 2026-12-09 (late night): why the solid -n dot scored erratically; -n above / coda; medials by shape
+
+**Diagnosis of the erratic solid -n dot (answer: layout pick, not noise, not the blob).** Seed noise is small: R .07 gap .15 with 3 seeds [75.38, 75.37, 74.70]; R .14 [80.82, 81.25, 81.x] (81.3). The jumps come from saccade_info choosing ONE layout per size by bits per fixation among
+the mark_optimizer rows (mark scale x1.0 / x1.25 / x1.5, one / both sides): the pick flips with the dot size and the x1.5 layouts score about 6 saccades worse. Log of each run: x1.5 at R .05 (81.6), .10 (82.0), .14 (80.8), gap .30 (82.2); x1.0 at
+R .07 (75.4; 76.2 at gap .08) and R .18 (77.1). The ring sweep jumped to x1.5 from R .09 up for the same reason. Table level is monotone in R (the -n blocks' mean accuracy .050 / .062 / .088 / .115 / .133 for R .05 / .07 / .10 / .14 / .18; the coda dot's complexity
+stays .20, one blob in the complexity and crowding terms, no ring left); block width grows with R and gap (1.53 -> 1.88 letter widths for R .05 -> .18; 1.99 at gap .30), a real but monotone advance cost. Headline-sign (HS) runs use one layout (one side, x1.0), so the vowel-code results are unaffected.
+Fixes: `FIX_SCALE=1.0` (one mark scale for all candidates) and the default `SAC_TOP=3`: the proxy only prunes, the saccade count decides: the saccade stage scores the 3 best distinct layouts and prints "BEST of N layouts by saccade count" (user 2026-12-09: proxies prune, never decide). `DIAG=1 DIAG_EXIT=1` prints per-type table diagnostics (26 s).
+Also found: envelope_key (word-decoder envelope classes) sees a blob as a point (width ignored); the earlier ring model had made its x extent R-dependent. Not changed (the envelope only enters the word-context decoder); noted as a known approximation.
+
+**c4 vowel code (vowel dot R .14, headline-sign layout, new medials T/B/CB/CN unless stated, STACK=1, 2 seeds, .95 / .99; seeds in brackets):**
+
+| Variant | .95 | .99 |
+|---|---|---|
+| (a) -n caret overlapping the coda (N_OVERLAP) | 59.7 [59.48, 59.93] | 67.4 |
+| (b) -n tick above (x .9, vowel zone ends .55) | 60.3 [59.80, 60.75] | 69.5 |
+| (b) -n blob above (R .08) | 61.2 | 70.9 |
+| (b) -n pen dot above | 64.1 | 74.9 |
+| (c) -n dot in the coda position R .05 | 66.4 | 74.5 |
+| (c) R .07 | 65.5 | 73.8 |
+| (c) R .10 | 65.7 | 73.5 |
+| (c) R .14 | 66.1 | 73.7 |
+| (d) vowel dot R .18, -n dot R .05 coda | 65.7 | 75.9 |
+
+Everything here is far better than the previous best (_gf 64.8 / 74.4): c4 with the -n caret overlapping the coda reaches 59.7 / 67.4, and a -n tick above 60.3 / 69.5. The coda -n dot is the weakest -n option at every radius (65.5 to 66.4, a flat curve once the layout is fixed: monotone-ish noise, radius does not help); vowel dot R .18 is worse than .14 (65.7 vs 66.4 with the same -n dot).
+Pairwise confusion (vowel_dot_check.py, vowel dot R .14, onsets x 21; 1-bit level 2.3e-3): the -n sign above the line is NOT separable from the vowel marks at block level: "-n above vs each vowel mark" and "-n + vowel vs another vowel, no -n" sit at the 1-bit level on all 21 onsets for the dot, tick and caret (-n tick: worst onset the empty one, 1.3e-2; dot 3.6e-2; caret 1.6e-2 / 3.3e-2 on s). Worst pairs: a bare -n tick (a + -n) vs the zero dash (1.3e-2) and vs tick-R / tick-L (6.5e-3, 5.4e-3); dash + -n vs tick-R 7.6e-4. So the clearance (vowel zone ends .55, -n at .9: .26 letter heights) does not make the sign distinct for the reader; the score is high because context decodes it. The coda dot is separated 1e-10 (R .14 vs .05). Trade-off for the user: -n caret overlapping the coda (best score, one coda-zone mark) vs a mark above (confusable with the vowel signs at the 1-bit level, cheaper in advance).
+Not done: a dedicated min-clearance test with the -n above at several N_END values; the sign is fixed at x .9 (HS_N_END / HS_N_X env exist for it).
+
+**Medials by shape (user 2026-12-09: two medials that are translations of each other, e.g. r = top bar vs y = bottom bar, are one shape class).** block_code.py: SHAPE_RULE=1 (default) forbids translation-equivalent markers together (canon()); medial likeness is the worst over vertical shifts SHIFTS "0,-.15,-.3" letter heights (JITTER=1; the coda pushes the medial up) so height is not trusted; set_eval() scores any medial set under the same jitter. Run: `TAG=_pn3 SKIP_AUDIT=1 MED_LEVEL=1 CODE_ASSIGN=out/code_assign_pn2.json` (packing, 1-bit level between competing pairs, stacked).
+New set (out/block_code_pn3.json): r = B (bottom bar, the simplest), y = PN (chevron), l = CP, w = CN; complexity cost 6.29, misreads 2.3e-5.
+Jittered pair likeness / 1-bit level (competing pairs ry, rl, rw, yw; < 1 = separated): new: ry .30, rl .42, rw .42, yw .78 (lw 41.7: not a minimal pair); current T/B/CB/CN set: ry 55.4 (translation-equivalent: height is the only cue), rl 9.8, yl 10.2, rw .42, yw .42, lw 6.3; hand set (r /, l \, y chevron, w ring): ry 18.9, rl 118.7 (mirror pair /, \), yl 18.9, rw 0, yw .01.
+So both the current bars and the hand set had competing pairs that jitter makes confusable; the new set separates them all. Saccades with c4 + -n caret overlapping the coda, 2 seeds (.95 / .99): new 58.4 [58.16, 58.69] / 67.8; current T/B/CB/CN 59.7 / 67.4; hand 59.7 [60.28, 59.14] / 68.0: equal within noise (the saccade reader judges medials at a fixed slot height and does not model the jitter), so the shape rule costs nothing.
+Keys: out/interim/07_pn3_c4_ncaret(_key).png (new medials, c4, -n caret; = latest / latest_key) and 08_pn2_c4_ntick_above(_key).png. The key now has a virama section (zero sign alone on k and t, rarer codas -k -t -p -b as letter + zero sign, one with a medial).

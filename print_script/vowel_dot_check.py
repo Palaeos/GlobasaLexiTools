@@ -29,8 +29,11 @@ def letter(code):
     return [[(x * ASPECT, y) for x, y in l] for l in FP.realize(code)]
 
 
-def sign(kind):
-    return [[(x * ASPECT, y) for x, y in l] for l in HS.sign_lines(kind, None, ASPECT)] if kind else []
+NKIND = os.environ.get("HS_N", "dot")                # the -n sign above the line (headline_signs: dot / blob / tick / caret)
+
+
+def sign(kind, n=False):
+    return [[(x * ASPECT, y) for x, y in l] for l in HS.sign_lines(kind, NKIND if n else None, ASPECT)] if (kind or n) else []
 
 
 def ndot():                                         # the -n dot in the coda position (bottom right): a solid blob
@@ -58,11 +61,17 @@ CATS = {"dot vs no mark (a)": [("dot-L", "none"), ("dot-R", "none")],
         "both bits (dot-L vs tick-R, dot-R vs tick-L)": [("dot-L", "tick-R"), ("dot-R", "tick-L")],
         "tick vs no mark": [("tick-L", "none"), ("tick-R", "none")],
         "vowel dot-R vs -n dot (coda position, a-less block)": [("dot-R", "NDOT")]}
+if os.environ.get("SKIP_CODA_N") == "1":
+    CATS.pop("vowel dot-R vs -n dot (coda position, a-less block)")
+# -n ABOVE (own position, clearance from the vowel marks): the block "k+n" = vowel sign k with the -n sign
+for _k in list(KINDS):
+    CATS.setdefault("-n above vs each vowel mark (a+n vs mark)", []).append(("none+n", _k)) if _k != "none" else None
+CATS["-n + vowel vs another vowel, no -n"] = [(f"{a}+n", b) for a in KINDS for b in KINDS if a != b and b != "none" or (b == "none" and a != "none")]
 res = {}
 for c, code in ca.items():
     base = letter(code)
-    names = list(KINDS) + ["NDOT"]
-    blocks = [base + (ndot() if k == "NDOT" else sign(KINDS[k])) for k in names]
+    names = list(KINDS) + ["NDOT"] + [f"{k}+n" for k in KINDS]
+    blocks = [base + (ndot() if k == "NDOT" else sign(KINDS[k[:-2]], True) if k.endswith("+n") else sign(KINDS[k])) for k in names]
     Lk = likeness(blocks)
     ix = {k: i for i, k in enumerate(names)}
     res[c] = {cat: max(Lk[ix[a], ix[b]] for a, b in pr) for cat, pr in CATS.items()}
@@ -75,10 +84,21 @@ for cat in CATS:
     print(f"{cat}: worst onset {worst} {res[worst][cat]:.2e} ({'>= 1-bit level: hard to tell apart' if res[worst][cat] >= H1 else '>= 2-bit level' if res[worst][cat] >= H2 else 'below the 2-bit level'}); "
           f"{nbad} onsets >= 1-bit, {nmid} between")
     out[cat] = {"worst_onset": worst, "worst": float(res[worst][cat]), "n_ge_1bit": nbad, "n_between": nmid}
-json.dump({"radius": R, "per_onset": res, "summary": out}, open(os.path.join(HERE, "out", f"vowel_dot_check_r{R:g}.json"), "w"), indent=1, default=float)
+json.dump({"radius": R, "per_onset": res, "summary": out}, open(os.path.join(HERE, "out", f"vowel_dot_check_r{R:g}_n{NKIND}_x{os.environ.get('HS_N_END', '.55')}.json"), "w"), indent=1, default=float)
 
 tb = [c for c in res if any(f in ca[c] for f in "TB")]          # onsets with a top or bottom bar
 print(f"onsets with a T or B bar ({len(tb)}): worst per category")
 for cat in CATS:
     w_ = max(tb, key=lambda c: res[c][cat])
     print(f"  {cat}: {w_} ({ca[w_]}) {res[w_][cat]:.2e}")
+
+for cat in ("-n above vs each vowel mark (a+n vs mark)", "-n + vowel vs another vowel, no -n"):
+    if cat in CATS:                                      # the worst pair on the worst onset
+        w_ = max(res, key=lambda c: res[c][cat])
+        base = letter(ca[w_])
+        nm = list(KINDS) + ["NDOT"] + [f"{k}+n" for k in KINDS]
+        bl = [base + (ndot() if k == "NDOT" else sign(KINDS[k[:-2]], True) if k.endswith("+n") else sign(KINDS[k])) for k in nm]
+        Lk = likeness(bl)
+        ix_ = {k: i for i, k in enumerate(nm)}
+        top = sorted(((Lk[ix_[a], ix_[b]], a, b) for a, b in CATS[cat]), reverse=True)[:4]
+        print(f"  worst pairs on {w_}: " + "; ".join(f"{a} vs {b} {v:.2e}" for v, a, b in top))
