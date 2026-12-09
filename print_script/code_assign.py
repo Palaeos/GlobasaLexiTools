@@ -213,9 +213,10 @@ print("Huffman bit budgets:", " ".join(f"{c} {int(h)}" for c, h in zip(LET, HUF)
 # glyphs are delimited in space (no Kraft constraint) and the shapes at each complexity are fixed by geometry and the
 # reader. CX_COST=packing: the capacity program's nested budgets (letter of frequency rank r gets the lowest level
 # that still leaves a separated set: N^-1(r)) + a LINEAR expected-complexity cost lambda x sum p x bits, instead of
-# the excess over Huffman lengths (default huffman: unchanged). Use with CX_MODE=capacity; COSET=1 adds letters as
-# clusters of drawings (below).
-CX_COST = os.environ.get("CX_COST", "huffman")
+# the excess over Huffman lengths. Use with CX_MODE=capacity; COSET=1 adds letters as clusters of drawings (below).
+# Default packing since 2026-12-09 (user: "change those defaults", after the audit found glyphs violate Kraft, sums
+# 1.54 / 1.25 > 1, which is allowed without a prefix condition); CX_COST=huffman reproduces the older runs.
+CX_COST = os.environ.get("CX_COST", "packing")
 
 
 def cx_term(b, h):

@@ -220,6 +220,19 @@ for w in words:
 print("medial minimal-pair weights:", {f"{a}/{b}": f"{v:.1e}" for (a, b), v in sorted(WMED.items(), key=lambda x: -x[1])},
       flush=True)
 BUDGET = {"r": 1, "y": 2, "l": 3, "w": 3}
+# CX_COST (user, 2026-12-09: packing replaces Huffman as the default; glyphs are delimited in space, no prefix
+# condition): packing = linear expected complexity, size x the medial's frequency relative to the mean medial
+# (abugida_stats medial per 100 blocks), same weight per bit on average as the old hinge; huffman = the excess over
+# BUDGET (older runs).
+CX_COST = os.environ.get("CX_COST", "packing")
+_mf = json.load(open(os.path.join(OUT, "abugida_stats.json"), encoding="utf8"))["text"]["medial"]["per_100_blocks"]
+MED_REL = {m: _mf[m] / (sum(_mf[x] for x in "rylw") / 4) for m in "rylw"}
+
+
+def cx_cost(m, bits):
+    return MED_REL[m] * bits if CX_COST == "packing" else max(0, bits - BUDGET[m])
+
+
 lift = float(os.environ.get("LIFT", .3))
 gap = float(os.environ.get("GAP", FP.SLOT_SEP))     # letter -> medial: the slot separation (implicit crowding)
 key = f"lift {lift:g}, gap {gap:g}"
@@ -277,7 +290,7 @@ uncrowded = {k for k in range(1, nb) if names_b[k] == "dot" or
 print(f"crowding report (not a filter: the slot frame rules crowding out): gap >= {GAP_MIN:.3f} and density <= "
       f"{DENS_MAX:.2f} hold for {len(uncrowded)} of {nb - 1} markers", flush=True)
 far = [k for k in range(1, nb) if ML[0, k] < HARD2]
-solo = {m: {k: WMED.get((m, "none"), 0.) * ML[0, k] * 1e3 + max(0, size[k] - BUDGET[m])
+solo = {m: {k: WMED.get((m, "none"), 0.) * ML[0, k] * 1e3 + cx_cost(m, size[k])
             + 10 * reserve_f(names_b[k]) for k in far} for m in "rylw"}
 cand_sorted = {m: sorted(far, key=solo[m].get) for m in "rylw"}
 lb_rest = {i: sum(min(solo[m].values()) if solo[m] else math.inf for m in ORDER[i:]) for i in range(5)}
@@ -314,16 +327,17 @@ if best_[1]:
     asg = {m: int(k) for m, k in best_[1].items()}
     asg["none"] = 0
     mis = sum(wv * ML[asg[a], asg[b]] for (a, b), wv in WMED.items())
-    exc = sum(max(0, size[asg[m]] - BUDGET[m]) for m in "rylw")
+    exc = sum(cx_cost(m, size[asg[m]]) for m in "rylw")
     col = sum(reserve_f(names_b[asg[m]]) for m in "rylw")
     print(f"medial markers (lift {lift:g}, gap {gap:g}; collision term from audit '{key}'): "
           + ", ".join(f"{m} = {names_b[asg[m]]}" for m in "rylw")
-          + f"; misreads {mis:.2e}, Huffman excess {exc}, collision {col:.3f}", flush=True)
+          + f"; misreads {mis:.2e}, {'Huffman excess' if CX_COST == 'huffman' else 'complexity cost'} {exc:g}, collision {col:.3f}", flush=True)
     report["medial_markers"] = {"layout": f"lift {lift:g}, gap {gap:g}", "audit_used": key, "med_h": MED_H,
                                 "slot_w": SLOT_W, "gap": gap, "kind": "features",
                                 "round": os.environ.get("ROUND_MARKERS", "1") == "1",
                                 "markers": {m: names_b[asg[m]] for m in "rylw"}, "misreads": float(mis),
-                                "huffman_excess": int(exc), "collision": float(col),
+                                ("huffman_excess" if CX_COST == "huffman" else "complexity_cost"): float(exc), "cx_cost": CX_COST,
+                                "collision": float(col),
                                 "pair_likeness": {f"{a}/{b}": round(float(ML[asg[a], asg[b]]), 6) for (a, b) in WMED}}
 else:
     print("medial markers: no assignment keeps every medial minimal pair >= 2 bits apart", flush=True)

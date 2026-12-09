@@ -66,6 +66,17 @@ stats = json.load(open(os.path.join(OUT, "abugida_stats.json"), encoding="utf8")
 HUF = huff(stats)
 BUDGET = {c: HUF[c] - 1 for c in CODAS}            # bits beyond "a reduced coda is here"
 print("coda Huffman budgets (beyond presence):", BUDGET, flush=True)
+# CX_COST (user, 2026-12-09: packing replaces Huffman as the default; glyphs are delimited in space, no prefix
+# condition): packing = linear expected complexity, bits x the coda's frequency relative to the mean of l r m s
+# (abugida_stats final_all per 100 blocks), same weight per bit on average as the old hinge; huffman = the excess over
+# BUDGET (older runs).
+CX_COST = os.environ.get("CX_COST", "packing")
+CODA_REL = {c: stats[c] / (sum(stats[x] for x in CODAS) / len(CODAS)) for c in CODAS}
+
+
+def cx_cost(c, bits):
+    return CODA_REL[c] * bits if CX_COST == "packing" else max(0, bits - BUDGET[c])
+
 
 # coda minimal pairs: words differing only in a syllable-final consonant (l r m s n) or its absence
 weights = freq_blend.load()["weights"]
@@ -194,7 +205,7 @@ if _far:
 # depth-first search over the codas (heaviest "no coda" pairs first) with every candidate 2 bits from "no coda";
 # a branch is cut when two chosen codas with minimal pairs are < 2 bits apart or its cost bound passes the best
 ORDER = sorted(CODAS, key=lambda c: -WC.get((c, "none"), 0.))
-solo = {c: {k: WC.get((c, "none"), 0.) * LK[0, k] * 1e3 + .2 * max(0, bits_of(items[k][1]) - BUDGET[c]) + x_lk[k]
+solo = {c: {k: WC.get((c, "none"), 0.) * LK[0, k] * 1e3 + .2 * cx_cost(c, bits_of(items[k][1])) + x_lk[k]
             + RELATE_W * unrel(c, items[k][1]) for k in idx_all[c]} for c in CODAS}
 cand_sorted = {c: sorted(idx_all[c], key=solo[c].get) for c in CODAS}
 lb_rest = {i: sum(min(solo[c].values()) for c in ORDER[i:]) for i in range(len(ORDER) + 1)}
@@ -230,7 +241,7 @@ if best[1]:
     asg = dict(best[1])
     asg["none"] = 0
     mis = sum(wv * LK[asg[a_], asg[b_]] for (a_, b_), wv in WC.items())
-    exc = sum(max(0, bits_of(items[asg[c]][1]) - BUDGET[c]) for c in CODAS)
+    exc = sum(cx_cost(c, bits_of(items[asg[c]][1])) for c in CODAS)
     xl = sum(x_lk[asg[c]] for c in CODAS)
     best = (best[0], asg, mis, exc, xl)
 else:
@@ -239,10 +250,11 @@ res = {"crowding": {"gap_min": GAP_MIN, "density_max": DENS_MAX, "slot_features"
 if best:
     cost, asg, mis, exc, xl = best
     res.update({"codas": {c: FP.join(items[asg[c]][1]) for c in CODAS}, "misreads": float(mis),
-                "huffman_excess": int(exc), "reads_as_letter": float(xl),
+                ("huffman_excess" if CX_COST == "huffman" else "complexity_cost"): float(exc), "cx_cost": CX_COST,
+                "reads_as_letter": float(xl),
                 "pair_likeness": {f"{a}/{b}": float(LK[asg[a], asg[b]]) for (a, b) in WC}})
     print("codas: " + ", ".join(f"-{c} = {FP.join(items[asg[c]][1])} (of {FP.join(LETTERS[c])})" for c in CODAS)
-          + f"; misreads {mis:.2e}, Huffman excess {exc}, reads-as-letter {xl:.3f}", flush=True)
+          + f"; misreads {mis:.2e}, {'Huffman excess' if CX_COST == 'huffman' else 'complexity cost'} {exc:g}, reads-as-letter {xl:.3f}", flush=True)
 else:
     print("codas: no fragment set keeps every coda minimal pair >= 2 bits apart", flush=True)
 json.dump(res, open(os.path.join(OUT, f"coda_code{TAG}.json"), "w"), indent=1, ensure_ascii=False)
