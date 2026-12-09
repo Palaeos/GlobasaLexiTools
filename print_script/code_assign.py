@@ -252,6 +252,7 @@ for (a, b), v in Wd.items():
     W[pos[a], pos[b]] = W[pos[b], pos[a]] = v
     MP[pos[a], pos[b]] = MP[pos[b], pos[a]] = npairs[(a, b)] > 0
 W /= W.sum() / 2
+_W_mp = W.copy()
 iu = np.triu_indices(NL, 1)
 print(f"{NL} letters, {NC} codewords; {int(MP[iu].sum())} of {len(iu[0])} letter pairs have minimal pairs "
       f"(must be >= {MIN_BITS:g} bits apart)", flush=True)
@@ -367,6 +368,50 @@ for w in words:
         else:
             prev = cur
 BGn = BG / BG.sum()
+# W_MODE=coplaus (user, 2026-12-09: search objective = context-conditional confusion cost): the pair weight is the
+# co-plausibility C[a, b] = sum_ctx p(ctx) p(a | ctx) p(b | ctx) of two onsets in the same context, instead of the
+# minimal-pair weight. Contexts: the word with this onset slot masked (lexicon, freq_blend weights: what a reader who
+# has the rest of the word still has to tell apart; nonzero only for minimal pairs) mixed COPL_LOCAL with a local
+# context (word-initial or not, the block's medial + vowel + final, the previous element's last letter): the rest of
+# the word is read noisily too. Default minpair keeps the old weights.
+W_MODE = os.environ.get("W_MODE", "minpair")
+COPL_LOCAL = float(os.environ.get("COPL_LOCAL", .2))
+if W_MODE == "coplaus":
+    _cw, _cl = defaultdict(lambda: defaultdict(float)), defaultdict(lambda: defaultdict(float))
+    for w in words:
+        try:
+            els, _ = B.word_elements(w, _parses)
+        except Exception:
+            continue
+        pw = weights.get(w, 0.) + FLOOR
+        els = [tuple(e) for e in els]
+        for k, e in enumerate(els):
+            if e[0] not in ("B", "H"):
+                continue
+            on = e[1] or "∅"
+            if on not in pos:
+                continue
+            masked = tuple(x if i != k else (x[0], "?") + tuple(x[2:]) for i, x in enumerate(els))
+            prev = els[k - 1] if k and els[k - 1][0] != "|" else None
+            last = "" if prev is None else ((prev[4] or prev[3]) if prev[0] == "B" else prev[1])
+            _cw[masked][on] += pw
+            _cl[(prev is None, tuple(e[2:]), last)][on] += pw
+
+    def _coplaus(ctxs):
+        C = np.zeros((NL, NL))
+        for d in ctxs.values():
+            tot = sum(d.values())
+            ks = [pos[c] for c in d]
+            v = np.array(list(d.values()))
+            C[np.ix_(ks, ks)] += np.outer(v, v) / tot
+        np.fill_diagonal(C, 0.)
+        return C / (C.sum() / 2)
+    _Cw, _Cl = _coplaus(_cw), _coplaus(_cl)
+    W = (1 - COPL_LOCAL) * _Cw + COPL_LOCAL * _Cl
+    _top = sorted(((W[i, j], LET[i] + "/" + LET[j]) for i, j in zip(*iu)), reverse=True)[:10]
+    print(f"W_MODE=coplaus (local share {COPL_LOCAL:g}): heaviest pairs " + ", ".join(f"{s} {v:.3f}" for v, s in _top)
+          + f"; rank agreement with the minimal-pair weights {__import__('scipy.stats').stats.spearmanr(W[iu], _W_mp[iu])[0]:.2f}",
+          flush=True)
 WID = np.array(fc.get("widths") or [FP.width_of(c) for c in CODES], float)   # drawn widths (narrow letters, user)
 _lines = [[[(x * w_, y) for x, y in l] for l in FP.realize(c, {"round": float(not FP.CORNER_OF)})]
           for c, w_ in zip(CODES, WID)]
@@ -555,13 +600,62 @@ def polish(a, cost):
         a, cur = best_b, cur + best_d
 
 
+# EVAL_FROM (audit 2026-12-09: does the search objective rank alphabets like the saccade count?): score given
+# alphabets ("path.json:row,..." of code_assign outputs) under this run's objective at LAMBDAS[0]; no search
+if os.environ.get("EVAL_FROM"):
+    lam = LAMBDAS[0] * 2e-3
+    ev = []
+    for spec in os.environ["EVAL_FROM"].split(","):
+        path, row = spec.rsplit(":", 1)
+        lt = json.load(open(path, encoding="utf8"))["results"][int(row)]["letters"]
+        if any(lt[c] not in CODES for c in LET):
+            print(f"  {spec}: codeword outside this letter space, skipped", flush=True)
+            continue
+        a = np.array([CODES.index(lt[c]) for c in LET])
+        mis, cx, viol = parts(a)
+        ev.append({"spec": spec, "objective": float(mis + lam * cx + 50. * viol), "misreads": float(mis),
+                   "complexity": float(cx), "violations": float(viol)})
+        print(f"  {spec}: objective {ev[-1]['objective']:.6f} (misreads {mis:.5f}, complexity {cx:.3f}, "
+              f"violations {viol:g})", flush=True)
+    json.dump(ev, open(os.path.join(OUT, f"code_assign_eval{os.environ.get('TAG', '')}.json"), "w"), indent=1)
+    sys.exit(0)
+def glb(lam):
+    """Gilmore-Lawler lower bound of the objective (terms(lam)): every pair term split half to each letter; for each
+    letter i and codeword c, the cheapest injective placement of the other letters given c (one linear assignment),
+    then a linear assignment of letters to codewords over those bounds. Valid for any assignment, so best - GLB is
+    the largest possible optimality gap."""
+    from scipy.optimize import linear_sum_assignment
+    T, U = terms(lam)
+    BIG = 1e6
+    Ws = [Wt + Wt.T for Wt, _ in T]
+    Ts = [Tt for _, Tt in T]
+    B_ = np.full((NL, NC), BIG)
+    for i in range(NL):
+        cs = np.flatnonzero(allowed[i])
+        others = [j for j in range(NL) if j != i]
+        H = sum(.5 * Wt[i, others][None, :, None] * Tt[cs][:, None, :] for Wt, Tt in zip(Ws, Ts))   # (c, j, d)
+        H = np.where(allowed[others][None, :, :], H, BIG)
+        for k, c in enumerate(cs):
+            h = H[k].copy()
+            h[:, c] = BIG
+            r, cc = linear_sum_assignment(h)
+            B_[i, c] = U[i, c] + h[r, cc].sum()
+    r, c = linear_sum_assignment(B_)
+    return float(B_[r, c].sum())
+
+
 results = []
+GLB = os.environ.get("GLB") == "1"
 for lam_rel in LAMBDAS:
     lam = lam_rel * 2e-3                                # excess ~1 bit per letter, misreads ~1e-3..1e-2: one scale
     runs = search(lam)
     best, bc = min(runs, key=lambda r: r[1])
     mis, cx, viol = parts(best)
     agree = sum(np.array_equal(r[0], best) for r in runs)
+    bound = glb(lam) if GLB else None
+    if GLB:
+        print(f"   Gilmore-Lawler bound {bound:.6f}: gap <= {bc - bound:.6f} ({(bc - bound) / max(bc, 1e-12):.1%})",
+              flush=True)
     print(f"lambda {lam_rel:g}: objective {bc:.6f}, misreads {mis:.5f}, {'Huffman excess' if CX_COST == 'huffman' else 'complexity cost'} {cx / freq.sum():.2f} bits/letter, mean bits {(freq * cbits[best]).sum() / freq.sum():.2f} (Huffman {(freq * HUF).sum() / freq.sum():.2f}), rule violations {viol:g}, sequence crowding {seq_crowd(best):.3f}/adjacency; "
           f"starts reaching the best {agree}/{len(runs)}", flush=True)
     print("   " + "  ".join(f"{c}={CODES[best[i]]}" for i, c in enumerate(LET)), flush=True)
@@ -573,12 +667,12 @@ for lam_rel in LAMBDAS:
                    reverse=True)[:8]
     print("   heaviest pairs at the minimum distance:", [f"{a}/{b} {k:g}b" for w, a, b, k in tight], flush=True)
     results.append({"cx_budget": {c: float(b) for c, b in zip(LET, BUDGET_CX)},
-                    "cx_params": {"mode": CX_MODE, "cost": CX_COST, "coset": COSET, "bit_metric": BIT_METRIC, "slack": CX_SLACK, "min": CX_MIN, "slope": CX_SLOPE, "cap": CX_CAP}, "lambda": lam_rel, "objective": float(bc), "width_w": WIDTH_W,
+                    "cx_params": {"mode": CX_MODE, "cost": CX_COST, "coset": COSET, "bit_metric": BIT_METRIC, "w_mode": W_MODE, "copl_local": COPL_LOCAL, "slack": CX_SLACK, "min": CX_MIN, "slope": CX_SLOPE, "cap": CX_CAP}, "lambda": lam_rel, "objective": float(bc), "width_w": WIDTH_W,
                     "mean_width": float((freq * WID[best]).sum() / freq.sum()),
                     "nat_w": {"pen": PEN_W, "junc": JUNC_W, "ink": INK_W, "x": X_W},
-                    "naturalness": {k: float((freq * NAT_M[k][best]).sum() / freq.sum()) for k in NAT_M}, "misreads": mis, "seq_crowding": float(seq_crowd(best)), "seq_w": SEQ_W, "huffman_excess": cx / freq.sum(), "bits": {c: int(cbits[best[i]]) for i, c in enumerate(LET)},
+                    "naturalness": {k: float((freq * NAT_M[k][best]).sum() / freq.sum()) for k in NAT_M}, "misreads": mis, "seq_crowding": float(seq_crowd(best)), "seq_w": SEQ_W, "huffman_excess": cx / freq.sum(), "bits": {c: float(cbits[best[i]]) for i, c in enumerate(LET)},
                     "huffman": {c: int(h) for c, h in zip(LET, HUF)}, "violations": viol,
-                    "agree": agree, "letters": {c: CODES[best[i]] for i, c in enumerate(LET)}})
+                    "agree": agree, "glb": bound, "runs": [float(c) for _, c in runs], "letters": {c: CODES[best[i]] for i, c in enumerate(LET)}})
 TAGA = os.environ.get("TAG", "")
 json.dump({"min_bits": MIN_BITS, "shape_min": SHAPE_MIN, "results": results},
           open(os.path.join(OUT, f"code_assign{TAGA}.json"), "w"),
