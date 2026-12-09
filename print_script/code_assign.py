@@ -517,7 +517,7 @@ if BLOCK_CROWD:
     _ch, _cwf = float(_cc.get("coda_h", 1.)), float(_cc.get("coda_w", 5 / 9))
     _cf = {c: (v if isinstance(v, str) else v.get("code")) for c, v in (_cc.get("codas") or _cc.get("assignment")).items()}
     CODA_L = {c: [[(x * ASPECT * _cwf, 1 - _ch + y * _ch) for x, y in l] for l in FP.realize(v)] for c, v in _cf.items()}
-    _sg = {"mark_state": _ns["mark_state"], "CODA": CODA_L, "N_CODA": False}   # code_assign: -n stays a mark
+    _sg = {"mark_state": _ns["mark_state"], "CODA": CODA_L, "N_CODA": False, "N_OVERLAP": False, "STACK": False}   # code_assign: -n stays a mark, medials are letters (no stacked layout modelled here)
     for _node in _ast.parse(open(os.path.join(HERE, "saccade_info.py"), encoding="utf8").read()).body:
         if isinstance(_node, _ast.FunctionDef) and _node.name == "element_glyphs":
             exec(compile(_ast.Module([_node], []), "saccade_info.py", "exec"), _sg)
@@ -670,6 +670,9 @@ def search(lam):
         starts_extra = [_a0]
     else:
         starts_extra = []
+    if os.environ.get("SEARCH_SKIP") == "1" and starts_extra:        # CERTIFY only: START_FROM is the incumbent
+        _c = (lambda m, c_, v: m + lam * c_ + 50. * v)(*parts(starts_extra[0]))
+        return [(starts_extra[0], _c)]
     for k in range(FAQ_STARTS):
         P0 = bary if k == 0 else bary * rng.gamma(1., 1., bary.shape)
         P0 = P0 / P0.sum(1, keepdims=True)
@@ -788,6 +791,15 @@ for lam_rel in LAMBDAS:
     mis, cx, viol = parts(best)
     agree = sum(np.array_equal(r[0], best) for r in runs)
     bound = glb(lam) if GLB else None
+    if os.environ.get("CERTIFY") == "1":          # certified gap: dominance pruning + sparsified CP-SAT (code_certify.py)
+        import code_certify
+        _T, _U = terms(lam)
+        cert = code_certify.certify(_T, _U, allowed, best, time_limit=float(os.environ.get("CERT_TIME", 300)),
+                                    workers=int(os.environ.get("CERT_WORKERS", 2)))
+        json.dump(cert, open(os.path.join(OUT, f"code_certify{os.environ.get('TAG', '')}.json"), "w"), indent=1)
+        if cert["best_cost"] < bc - 1e-9:
+            print(f"   CERTIFY improved the incumbent {bc:.6f} -> {cert['best_cost']:.6f}", flush=True)
+            best, bc = np.array(cert["best"]), cert["best_cost"]
     if GLB:
         print(f"   Gilmore-Lawler bound {bound:.6f}: gap <= {bc - bound:.6f} ({(bc - bound) / max(bc, 1e-12):.1%})",
               flush=True)
