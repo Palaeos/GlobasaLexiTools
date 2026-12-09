@@ -466,8 +466,137 @@ print(f"sequence crowding (weight {SEQ_W:g}, letter gap {LET_GAP:.3f}): {int((BG
       "most frequent: " + ", ".join(f"{s} {v:.3f}" for v, s in _top), flush=True)
 
 
-def seq_crowd(a):
+# BLOCK_CROWD=1 (user report 2026-12-09: the 1-D letter chain ignores the block structure): crowding counted on the
+# glyph stream saccade_info reads (its element_glyphs, read from saccade_info.py, one definition): a medial is a full
+# letter after its onset (the onset then carries the virama), -y/-w outside ay/aw full letters, l r m s codas reduced
+# glyphs in their RWF column (forms from CODA_CODE), every glyph with its mark state drawn from the mark layout
+# (MARK_LAYOUT "config|side|scale" of out/mark_optimizer.json at h MARK_H). Neighbouring glyphs stand BLOCK_GAP
+# letter heights apart (saccade_info: .1 em = .128 h, no extra bearing). Crowding of two drawings = sum over stroke
+# pairs of max(0, GAP - d) / GAP (as _crowd). Pair terms: letter strokes of two neighbouring glyphs (CRM at
+# BLOCK_GAP); unary terms (the other side is fixed): a letter with its own marks, with the coda after it, with the
+# previous glyph's marks / coda and the next glyph's marks. Normalised per written glyph adjacency, like BGn.
+BLOCK_CROWD = os.environ.get("BLOCK_CROWD", "0") == "1"
+BLOCK_GAP = float(os.environ.get("BLOCK_GAP", .1 / .78))
+
+
+def _crowd_off(l1, l2, dx, dy=0.):
+    """Crowding between two drawings (letter-height units), l2 shifted by (dx, dy)."""
+    s = 0.
+    for p in l1:
+        for q in l2:
+            q2 = [(x + dx, y + dy) for x, y in q]
+            if len(p) < 2 or len(q2) < 2:
+                continue
+            d = min(FP._seg_dist(a, b, c, e) for a, b in zip(p, p[1:]) for c, e in zip(q2, q2[1:]))
+            s += max(0., FP.GAP - d) / FP.GAP
+    return s
+
+
+if BLOCK_CROWD:
+    import ast as _ast
+    import math as _math
+    from PIL import ImageFont as _IF
+    import tejameskri_extract as _TX
+    _fnt = _IF.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 1000)
+    _XH = (_fnt.getbbox("x")[3] - _fnt.getbbox("x")[1]) / 1000
+    _ns = {"math": _math, "np": np, "TX": _TX, "XH_EM": _XH, "EM_PER_H": .78, "ASPECT": ASPECT}
+    for _node in _ast.parse(open(os.path.join(HERE, "mark_optimizer.py"), encoding="utf8").read()).body:
+        _nm = [t.id for t in _node.targets if isinstance(t, _ast.Name)] if isinstance(_node, _ast.Assign) else []
+        if (isinstance(_node, _ast.FunctionDef) and _node.name in ("geometry", "place", "zone", "mark_state")) or \
+                set(_nm) & {"BASE", "th", "SHAPES", "VOWELS", "DIPH", "MEDIALS", "CONFIGS"}:
+            exec(compile(_ast.Module([_node], []), "mark_optimizer.py", "exec"), _ns)
+    _cfg, _side, _scale = os.environ.get("MARK_LAYOUT", "vowels + -n|both sides|1.0").split("|")
+    _mh = int(os.environ.get("MARK_H", 13))
+    _row = next(r for r in json.load(open(os.path.join(OUT, "mark_optimizer.json"), encoding="utf8"))["runs"]
+                if r.get("feasible", True) and r["config"] == _cfg and r["side"] == _side
+                and r["scale"] == float(_scale) and r["h"] == _mh)
+    _MK = {mk: (v.split()[0], tuple(v.split()[1].split("-"))) for mk, v in _row["marks"].items()}
+    _K = _ns["CONFIGS"][_cfg]
+    _cc = json.load(open(os.environ["CODA_CODE"], encoding="utf8"))
+    _ch, _cwf = float(_cc.get("coda_h", 1.)), float(_cc.get("coda_w", 5 / 9))
+    _cf = {c: (v if isinstance(v, str) else v.get("code")) for c, v in (_cc.get("codas") or _cc.get("assignment")).items()}
+    CODA_L = {c: [[(x * ASPECT * _cwf, 1 - _ch + y * _ch) for x, y in l] for l in FP.realize(v)] for c, v in _cf.items()}
+    _sg = {"mark_state": _ns["mark_state"], "CODA": CODA_L}
+    for _node in _ast.parse(open(os.path.join(HERE, "saccade_info.py"), encoding="utf8").read()).body:
+        if isinstance(_node, _ast.FunctionDef) and _node.name == "element_glyphs":
+            exec(compile(_ast.Module([_node], []), "saccade_info.py", "exec"), _sg)
+    _MKL = {mk: [[(x, y) for x, y in l] for l in _ns["place"](*_MK[mk], _mh, float(_scale), 0)] for mk in _MK}
+    marks_of = lambda ms: [l for mk in ms if mk in _MKL for l in _MKL[mk]]
+    # glyph stream statistics: pair weights between letters, and unary contexts per letter
+    BGb = np.zeros((NL, NL))
+    _un = defaultdict(float)            # (letter, kind, key) -> weight; kinds: own marks, coda after, prev/next ctx
+    _tot = 0.
+    for w in words:
+        try:
+            els, _ = B.word_elements(w, _parses)
+        except Exception:
+            continue
+        pw = weights.get(w, 0.) + FLOOR
+        gs = _sg["element_glyphs"]([e for e in els if e[0] != "|"], _K)
+        for k, (kind, t, _) in enumerate(gs):
+            if kind == "full":
+                on, ms = t
+                if on in pos:
+                    _un[(on, "own", ms)] += pw
+            if k + 1 < len(gs):
+                _tot += pw
+                k2, t2, _ = gs[k + 1]
+                if kind == "full" and k2 == "full" and t[0] in pos and t2[0] in pos:
+                    BG_ = (pos[t[0]], pos[t2[0]])
+                    BGb[BG_] += pw
+                    _un[(t2[0], "prevmarks", t[1])] += pw          # previous glyph's marks next to this letter
+                    _un[(t[0], "nextmarks", t2[1])] += pw          # next glyph's marks next to this letter
+                elif kind == "full" and k2 == "coda" and t[0] in pos:
+                    _un[(t[0], "codaafter", t2)] += pw
+                elif kind == "coda" and k2 == "full" and t2[0] in pos:
+                    _un[(t2[0], "codabefore", t)] += pw
+    UB = np.zeros((NL, NC))
+    _wd = WID                                                       # drawn letter widths (letter heights)
+    _cache = {}
+    for (c, kind, key), v in _un.items():
+        i = pos[c]
+        ck = (kind, key)
+        if ck not in _cache:
+            col = np.zeros(NC)
+            for cw in _use:
+                L_ = _lines[cw]
+                if kind == "own":
+                    col[cw] = _crowd_off(L_, marks_of(key), 0.)          # marks are in letter units already
+                elif kind == "codaafter":
+                    col[cw] = _crowd_off(L_, CODA_L[key], _wd[cw] + BLOCK_GAP)
+                elif kind == "codabefore":
+                    col[cw] = _crowd_off(CODA_L[key], L_, ASPECT * _cwf + BLOCK_GAP)
+                elif kind == "prevmarks":       # marks of the previous glyph (a standard-width letter box) on the left
+                    col[cw] = _crowd_off(marks_of(key), L_, ASPECT + BLOCK_GAP)
+                else:                           # nextmarks: marks of the next glyph on the right
+                    col[cw] = _crowd_off(L_, marks_of(key), _wd[cw] + BLOCK_GAP)
+            _cache[ck] = col
+        UB[i] += v * _cache[ck]
+    if fast is not None and hasattr(fast, "crowd_matrix"):
+        CRMb = np.asarray(fast.crowd_matrix([[list(map(tuple, l)) for l in g] for g in _lines], _use.tolist(),
+                                            WID.tolist(), BLOCK_GAP, FP.GAP))
+    else:
+        print("(fallback: globasa_fast.crowd_matrix not built) block crowding in Python, slow", flush=True)
+        CRMb = np.zeros((NC, NC))
+        for _a in _use:
+            for _b in _use:
+                CRMb[_a, _b] = _crowd_off(_lines[_a], _lines[_b], WID[_a] + BLOCK_GAP)
+    BGb /= _tot
+    UB /= _tot
+    print(f"BLOCK_CROWD: glyph stream of {_cfg}, {_side}, x{_scale} (h {_mh}); letter-letter share of adjacencies "
+          f"{BGb.sum():.2f}; {len(_cache)} unary contexts (own marks, codas, neighbours' marks)", flush=True)
+
+
+def seq_crowd_1d(a):
     return (BGn * CRM[np.ix_(a, a)]).sum()
+
+
+def seq_crowd_block(a):
+    return (BGb * CRMb[np.ix_(a, a)]).sum() + UB[np.arange(NL), a].sum()
+
+
+def seq_crowd(a):
+    return seq_crowd_block(a) if BLOCK_CROWD else seq_crowd_1d(a)
 
 
 def parts(a):
@@ -490,8 +619,8 @@ def terms(lam):
     hinge = np.maximum(0., MIN_BITS - BD) + np.maximum(0., SHAPE_MIN - BDS)
     T = [(up(W), LK), (50. * up(MP.astype(float)), hinge), (50. * up(np.ones((NL, NL))), np.maximum(0., COARSE_MIN - BDC))]
     if SEQ_W:
-        T.append((SEQ_W * BGn, CRM))
-    U = lam * freq[:, None] * cx_term(cbits[None, :] + CROSS_W * cross[None, :], HUF[:, None]) \
+        T.append((SEQ_W * BGb, CRMb) if BLOCK_CROWD else (SEQ_W * BGn, CRM))
+    U = (SEQ_W * UB if BLOCK_CROWD and SEQ_W else 0.) + lam * freq[:, None] * cx_term(cbits[None, :] + CROSS_W * cross[None, :], HUF[:, None]) \
         + RES_W * freq[:, None] * res_cost[None, :] + WIDTH_W * freq[:, None] * (WID / ASPECT)[None, :] \
         + freq[:, None] * NAT_COST[None, :]
     return T, U
@@ -613,7 +742,12 @@ if os.environ.get("EVAL_FROM"):
             continue
         a = np.array([CODES.index(lt[c]) for c in LET])
         mis, cx, viol = parts(a)
-        ev.append({"spec": spec, "objective": float(mis + lam * cx + 50. * viol), "misreads": float(mis),
+        cr1 = float(seq_crowd_1d(a))
+        crb = float(seq_crowd_block(a)) if BLOCK_CROWD else None
+        print(f"  {spec}: crowding per adjacency, 1-D chain {cr1:.3f}" + (f", block-aware {crb:.3f}" if BLOCK_CROWD else ""),
+              flush=True)
+        ev.append({"spec": spec, "crowd_1d": cr1, "crowd_block": crb,
+                   "objective": float(mis + lam * cx + 50. * viol), "misreads": float(mis),
                    "complexity": float(cx), "violations": float(viol)})
         print(f"  {spec}: objective {ev[-1]['objective']:.6f} (misreads {mis:.5f}, complexity {cx:.3f}, "
               f"violations {viol:g})", flush=True)
@@ -667,7 +801,8 @@ for lam_rel in LAMBDAS:
                    reverse=True)[:8]
     print("   heaviest pairs at the minimum distance:", [f"{a}/{b} {k:g}b" for w, a, b, k in tight], flush=True)
     results.append({"cx_budget": {c: float(b) for c, b in zip(LET, BUDGET_CX)},
-                    "cx_params": {"mode": CX_MODE, "cost": CX_COST, "coset": COSET, "bit_metric": BIT_METRIC, "w_mode": W_MODE, "copl_local": COPL_LOCAL, "slack": CX_SLACK, "min": CX_MIN, "slope": CX_SLOPE, "cap": CX_CAP}, "lambda": lam_rel, "objective": float(bc), "width_w": WIDTH_W,
+                    "cx_params": {"mode": CX_MODE, "cost": CX_COST, "coset": COSET, "bit_metric": BIT_METRIC, "w_mode": W_MODE, "copl_local": COPL_LOCAL, "block_crowd": BLOCK_CROWD,
+                                  "coda_code": os.environ.get("CODA_CODE"), "slack": CX_SLACK, "min": CX_MIN, "slope": CX_SLOPE, "cap": CX_CAP}, "lambda": lam_rel, "objective": float(bc), "width_w": WIDTH_W,
                     "mean_width": float((freq * WID[best]).sum() / freq.sum()),
                     "nat_w": {"pen": PEN_W, "junc": JUNC_W, "ink": INK_W, "x": X_W},
                     "naturalness": {k: float((freq * NAT_M[k][best]).sum() / freq.sum()) for k in NAT_M}, "misreads": mis, "seq_crowding": float(seq_crowd(best)), "seq_w": SEQ_W, "huffman_excess": cx / freq.sum(), "bits": {c: float(cbits[best[i]]) for i, c in enumerate(LET)},
