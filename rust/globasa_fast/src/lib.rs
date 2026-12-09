@@ -10,6 +10,7 @@ mod code_search;
 mod crowd;
 mod gestalt;
 mod mst;
+mod pair_search;
 mod reader;
 mod script_search;
 
@@ -31,5 +32,6 @@ fn globasa_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(code_search::crowd_matrix, m)?)?;
     m.add_function(wrap_pyfunction!(crowd::info_tables, m)?)?;
     m.add_function(wrap_pyfunction!(crowd::crowd_context, m)?)?;
+    m.add_class::<pair_search::PairProblem>()?;
     Ok(())
 }
