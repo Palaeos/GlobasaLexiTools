@@ -85,7 +85,7 @@ MARK = {"v": [(.5, 0.), (.5, 1.)], "h": [(0., 0.), (1., 0.)], "p": [(0., 1.), (1
         "d": [(.5, .5)]}
 
 
-def medial_lines(code, gap):
+def medial_lines(code, gap, dy=0.):
     """A medial marker in the slot. Legacy marker tuples (audit: v h p n o d) or a feature code (feature_params, the
     same parameterized strokes on the slot's own frame; a square is drawn round when ROUND_MARKERS=1, the default:
     circles realize squares)."""
@@ -96,7 +96,22 @@ def medial_lines(code, gap):
         ls = [[(.5, .5)]]
     else:
         ls = FP.realize(code, {"round": float(os.environ.get("ROUND_MARKERS", "1") == "1")})
-    return [[(x0 + x * SLOT_W, y * MED_H) for x, y in l] for l in ls]
+    return [[(x0 + x * SLOT_W, y * MED_H + dy) for x, y in l] for l in ls]
+
+
+def unit_lines(ls, gap, dy=0.):
+    """A medial sign given in the slot's unit box (saccade_info SIDE_MED style) placed in the slot, dy letter heights up/down."""
+    return [[(ASPECT + gap + x * SLOT_W, y * MED_H + dy) for x, y in l] for l in ls]
+
+
+def canon(code):
+    """Translation-invariant shape of a marker: its strokes with the bounding box moved to the origin (user 2026-12-09:
+    medials told apart only by height in the slot, e.g. a top bar vs a bottom bar, are the same shape)."""
+    ls = [[tuple(p) for p in l] for l in (FP.realize(code, {"round": 1.}) if code not in ("dot",) else [[(.5, .5)]])]
+    xs = [x for l in ls for x, _ in l]
+    ys = [y for l in ls for _, y in l]
+    x0, y0 = min(xs), min(ys)
+    return tuple(sorted(tuple((round(x - x0, 3), round(y - y0, 3)) for x, y in l) for l in ls))
 
 
 def canvas(lift, gap):
@@ -261,17 +276,32 @@ if len(on_codes) < 8:                                # node-frame letters count 
     on_codes = [c for c in base_letters if len(FP.parse(c)) >= 3] or list(base_letters)
 on_codes = [on_codes[i] for i in rng.choice(len(on_codes), min(8, len(on_codes)), replace=False)]
 blocks = [None] + list(CAND)
+# JITTER (user 2026-12-09: height in a small slot is no reliable cue; a coda pushes the medial up): the likeness of two
+# medials is the worst over vertical shifts of each (SHIFTS letter heights, 0 = the slot, negative = pushed up), and two
+# markers that are translations of each other (canon) are one shape class: never together (SHAPE_RULE=1, default)
+SH = [float(x) for x in os.environ.get("SHIFTS", "0,-.15,-.3").split(",")] if os.environ.get("JITTER", "1") == "1" else [0.]
+ns = len(SH)
 allb = []
 for oc in on_codes:
-    for c in blocks:
-        allb.append(letter_lines(oc) + (medial_lines(c, gap) if c else []))
-print(f"{len(CAND)} marker candidates x {len(on_codes)} onsets", flush=True)
+    for si in SH:
+        for c in blocks:
+            allb.append(letter_lines(oc) + (medial_lines(c, gap, si) if c else []))
+print(f"{len(CAND)} marker candidates x {len(on_codes)} onsets x {ns} shifts {SH}", flush=True)
 Lk = likeness(allb, canvas(lift, gap))
 nb = len(blocks)
 ML = np.zeros((nb, nb))
 for k in range(len(on_codes)):
-    ML += Lk[k * nb:(k + 1) * nb, k * nb:(k + 1) * nb]
+    o = k * nb * ns
+    sub = np.zeros((nb, nb))
+    for a_ in range(ns):
+        for b_ in range(ns):
+            sub = np.maximum(sub, Lk[o + a_ * nb:o + (a_ + 1) * nb, o + b_ * nb:o + (b_ + 1) * nb])
+    ML += sub
 ML /= len(on_codes)
+CANON = [None] + [canon(c) for c in CAND]
+EQUIV = np.array([[CANON[i] is not None and CANON[i] == CANON[j] for j in range(nb)] for i in range(nb)])
+SHAPE_RULE = os.environ.get("SHAPE_RULE", "1") == "1"
+print(f"shape classes among {nb - 1} markers: {len(set(CANON[1:]))} (translation-equivalent pairs: {int(EQUIV.sum() - nb + 1) // 2})", flush=True)
 names_b = ["none"] + CAND
 size = np.array([0] + [len(FP.parse(c)) if c != "dot" else 1 for c in CAND])
 print("marker vs none likeness (2-bit level %.2e): " % HARD2
@@ -314,7 +344,7 @@ def dfs(i, chosen, cost):
         ok = True
         for m2, k2 in chosen.items():
             wv = WMED.get(tuple(sorted((m, m2))), 0.) or WMED.get((m, m2), 0.) or WMED.get((m2, m), 0.)
-            if k == k2 or (wv and ML[k, k2] >= HARD_M):
+            if k == k2 or (wv and ML[k, k2] >= HARD_M) or (SHAPE_RULE and EQUIV[k, k2]):
                 ok = False
                 break
             add += wv * ML[k, k2] * 1e3
@@ -344,5 +374,47 @@ if best_[1]:
 else:
     print("medial markers: no assignment keeps every medial minimal pair >= 2 bits apart", flush=True)
 report["medial_weights"] = {f"{a}/{b}": v for (a, b), v in WMED.items()}
+
+
+def set_eval(name, ml):
+    """Jittered pairwise likeness of a medial set (ml: {r|y|l|w: lines in the slot's unit box}) over the same onsets: the
+    worst competing pair (WMED > 0) and every pair, in units of the 1-bit level; translation-equivalent pairs listed."""
+    SHs = SH if len(SH) > 1 else [0., -.15, -.3]
+    bl = []
+    for oc in on_codes:
+        for si in SHs:
+            for m in "rylw":
+                bl.append(letter_lines(oc) + unit_lines(ml[m], gap, si))
+    L_ = likeness(bl, canvas(lift, gap))
+    nbm, nsm = 4, len(SHs)
+    out = {}
+    for ai, a in enumerate("rylw"):
+        for bi, b in enumerate("rylw"):
+            if bi <= ai:
+                continue
+            v = 0.
+            for k in range(len(on_codes)):
+                o = k * nbm * nsm
+                v += max(L_[o + x * nbm + ai, o + y * nbm + bi] for x in range(nsm) for y in range(nsm))
+            out[a + b] = v / len(on_codes)
+    canon_set = {m: tuple(sorted(tuple((round(x - min(p[0] for q in ml[m] for p in q), 3), round(y - min(p[1] for q in ml[m] for p in q), 3)) for x, y in l) for l in ml[m])) for m in "rylw"}
+    eqv = [a + b for a in "rylw" for b in "rylw" if a < b and canon_set[a] == canon_set[b]]
+    print(f"set {name}: pair likeness / 1-bit level " + ", ".join(f"{k} {v / HARD1:.2f}" for k, v in out.items())
+          + f"; translation-equivalent pairs: {eqv or 'none'}", flush=True)
+    return {"pairs": {k: float(v) for k, v in out.items()}, "equivalent": eqv}
+
+
+SETS_EVAL = {"hand (r / , l \\, y chevron, w ring)": {"r": [[(.15, 1.), (.85, 0.)]], "l": [[(.15, 0.), (.85, 1.)]],
+             "y": [[(0., 1.), (.5, 0.), (1., 1.)]], "w": [[(.5 + .5 * math.cos(t), .5 + .5 * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 13)]]}}
+_pn2 = os.path.join(OUT, "block_code_pn2.json")
+if os.path.exists(_pn2):
+    _mk = json.load(open(_pn2, encoding="utf8")).get("medial_markers", {}).get("markers", {})
+    if _mk:
+        SETS_EVAL["pn2 bars (" + ", ".join(f"{m}={c}" for m, c in _mk.items()) + ")"] = {
+            m: [[(x, y) for x, y in l] for l in FP.realize(c, {"round": 1.})] for m, c in _mk.items()}
+if best_[1]:
+    SETS_EVAL["new (" + ", ".join(f"{m}={names_b[asg[m]]}" for m in "rylw") + ")"] = {
+        m: [[(x, y) for x, y in l] for l in FP.realize(names_b[asg[m]], {"round": 1.})] for m in "rylw"}
+report["set_eval"] = {k: set_eval(k, v) for k, v in SETS_EVAL.items()}
 json.dump(report, open(os.path.join(OUT, f"block_code{TAG}.json"), "w"), indent=1)
 print(f"wrote out/block_code{TAG}.json")
