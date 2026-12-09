@@ -580,3 +580,119 @@ inner-corner features such as "6'"; KeyError otherwise).
 3f3c6c6, b6525c1 (audit fixes: INFO_MODE=word, KAPPA_CAL, coplaus, EVAL_FROM, GLB, float bits); 66220c6 BLOCK_CROWD;
 6db447d slot_entropy.py; 927dc46 rational reader + saccades + Hangul calibration + INNER_CROWD + N_CODA + side
 medials; 971e94e code_assign N_CODA namespace fix; this handover section.
+
+
+## 2026-12-09 (afternoon): defaults, -n, packing codas, certification, interim renders, v2 as drawn
+
+All scores: saccades per 100 words, h 13 (16.7 px/em), INNER_CORNERS=0, **INNER_CROWD=1 now the default** (saccade_info;
+INNER_CROWD=0 reproduces older runs; Latin 86.8 is unchanged because the Latin runs already used it), criteria **.95 / .99**,
+one seed (CI about +-1.4). Rank by .95 unless noted. Logs: out/logs__s_*.txt.
+
+### Scores at both criteria
+
+| Set | .95 | .99 | Note |
+|---|---|---|---|
+| Latin (16.7 px/em) | 86.8 | 98.7 | |
+| _gf (curved inner corners, INNER_CORNERS=1) | 64.8 | 74.4 | best, breaks a decision |
+| _pn2 (joint onsets + packing codas, from the ncp0 start; **new best rule-abiding set**) | 68.2 | 77.7 | codas l LRT, r LPN, m MP, s LRB |
+| _pk4 (same iteration started from nb2) | 68.6 | 77.7 | codas l LP, r LN, m MPN, s RMB |
+| _nb2 (old Huffman-cost codas) | 68.2 | 79.3 | codas l LRT, r LRB, m MPN, s RBPN |
+| v2 as drawn in the block grammar (v2_sets.py _v2draw) | 69.1 | 80.8 | v2's 20 letters + ring, nb2's slots/marks/codas |
+
+No disagreement between the criteria that changes a ranking among the rule-abiding sets except: nb2 vs pn2/pk4 tie at .95 and
+the packing codas win by 1.6 at .99. _gf leads at both.
+
+### Packing codas (coda_code under CX_COST=packing; the old nb2 codas were Huffman-cost)
+coda_code_nb2p (codas for the nb2 onsets): l LN (2 bits), r RTM (3), m PN (2), s LRB (3), against nb2's l LRT 3, r LRB 3, m MPN 3,
+s RBPN 4. The joint onset <-> coda iteration under packing (scratchpad joint2.sh; CODA_CODE = packing codas, never
+coda_code_nb2.json) converged in 4 iterations from the nb2 start (_pk4: objective .04177, codas l LP 2, r LN 2, m MPN 3, s RMB 3 bits) and in
+2 from the ncp0 start (_pn2: objective **.03992**, l LRT 3, r LPN 3, m MP 2, s LRB 3). The ncp0 start wins (the same
+pattern as before: it finds the better basin). Files: out/code_assign_pn2.json, coda_code_pn2.json, tejameskri_v3_qap_pn2.json
+(legacy file name). Packing did push the frequent l and r down (nb2 3, 3, 3, 4 -> pk4 2, 2, 3, 3; pn2 3, 3, 2, 3 bits) but
+the best basin keeps l, r at 3 bits and simplifies m.
+
+### -n (user decisions of 2026-12-09, in order)
+All on nb2 (side-medial layouts need ONLY_SIDE=1 SIDE_MEDIALS=1; baseline -n = mark above):
+
+| -n variant | .95 | .99 |
+|---|---|---|
+| mark above, medial as letters (headline) | 68.2 | 79.3 |
+| medial slot (hand set), codas separate, -n mark above (stk0) | 68.2 | 78.5 |
+| medial **stacked** over coda (STACK=1), -n mark above (stk1) | 68.9 | 78.5 |
+| coda codeword (stem), earlier | 71.4-72.6 | - |
+| overlap (zero advance) bar | 70.2 | 78.8 |
+| overlap caret | 68.8 | **77.9** |
+| thin separate bar .6 / caret .6 | 74.3 / 70.5 | 84.5 / 79.8 |
+| **dot** in a narrow coda glyph (N_THIN_W .25, stacked under a medial) | 76.0 | 84.9 |
+| dot, wider slot (.5) | 75.3 | 85.0 |
+| dot overlapping the block's right side | 74.9 | 84.7 |
+
+- **The dot costs +6 to +7 saccades/100 words against the stacked mark-above layout (68.9).** Conflicts with the user's dot
+  decision. Cause in the model: a 1-point line is a pen-width spot; at 13 px (letter height) it is hardly seen (forced fixations
+  1.8 -> 3.3 per 100 words). Not an artefact of the narrow slot (.5 is as bad). A caret overlapping the block's right side (no
+  extra advance) is the best coda-position -n: +0.6 at .95 and **-0.6 at .99** against the mark above. Both criteria are within
+  noise of each other, so I changed no default; open question for the user: dot (decided, costly) or caret?
+- The medial stacked over the coda (the coda pushes the medial up into the vowel band, MED_LIFT) scores 68.9 vs 68.2 side by side:
+  no gain in saccades (+0.7, noise), none lost.
+- Implementation: saccade_info N_CODA / N_SHAPE (stem bar caret dot) / N_OVERLAP / STACK (marks "c:<coda>": one glyph, slot = the
+  wider of medial and coda; -n takes the medial's width) / ONLY_SIDE / MED_MARKERS (block_code markers); headline_render
+  N_SLOT (dot default in interim renders), N_DOT_W, N_OVERLAP. **BLOCK_CROWD in code_assign still models medials as
+  full letters and codas as separate glyphs** (its glyph stream has STACK=False): the search objective does not yet see the stacked
+  layout. A stacked-aware crowd model is open (needs element_glyphs with side medials in code_assign).
+
+### Medials simplified (block_code under packing, pn2 onsets)
+block_code fixed (bugs 418-421 in .wolf/buglog.json); MED_LEVEL=1 (>= 1 coarse bit, only competing pairs; the old 2-bit
+requirement is infeasible on the slot frame CTBPN). Result: **r = T (top bar), y = B (bottom bar), l = CB, w = CN** (bits per medial
+1, 1, 2, 2; frequency-weighted cost with MED_REL r 1.71 y .87 l .74 w .68 = **5.42**). The hand set (r /, l \, y chevron, w ring) costs
+about 6.9 in the same units (1, 1, 2, 4 strokes). Saccades (pn2, stacked, -n mark above): new medials **69.6 / 79.0**, hand medials
+69.3 / 79.1: equal within noise, 22% cheaper. Files: out/block_code_pn2.json. Caveats: y = B vs r = T differ by bar position (a
+coarse 1-bit step between side bars, not a fine feature); medials were not re-run under crowding with the stacked layout.
+
+### Certification (code_certify.py; code_assign CERTIFY=1 SEARCH_SKIP=1 START_FROM=...; run on _pn2)
+- Branching bound (Gilmore-Lawler per fixed letter and codeword, iterated) .01541 and the plain GLB .01495 against the incumbent
+  .03992: **certified gap .0245 (61%)**. Dominance pruning removed **no** codeword (every per-(letter, codeword) bound is far below
+  the incumbent); orbit reduction not applied. The earlier "735 -> a few dozen" expectation does not hold for this objective: the
+  bound is too weak (a QAP with 21 letters x ~500 codewords needs a far stronger relaxation, e.g. RLT-1 LP/Lagrangian).
+- **Not a certificate:** sparsified CP-SAT over the 40 lowest-bound codewords per letter plus the incumbent's (dynamic sparsification, 12 -> 162 of
+  210 letter pairs, each round solved OPTIMAL): the restricted problem's bound rises to .039894 against the incumbent .039917
+  (.06% gap, labelled "(fallback: dominance left domains too large)"). So _pn2 is optimal, within the model's resolution, among assignments drawn from that
+  neighbourhood; the full gap stays 61% by proof. out/code_certify_cert_pn2.json. BSA move ordering and exact 4-subset repair not done.
+
+### Interim renders and keys (out/interim/, not committed)
+interim_render.py TAG STAGE "settings" "sac" "note" [BASE]: Latin at the size where it is equally legible (the size at which the
+script's fixated-word-read-right probability equals Latin's at 16 px/em, script_sizes' comfortable size; ladder run
+out/saccade_info_leg{TAG}.json via SECTIONS=latin,derivative LADDER=8..16; fallback label "(fallback: equal-height scaling...)" if
+the file is missing); ink area per 100 words under every column (inked rows x line width) and the ratio to Latin; a key sheet
+NN_<stage>_key.png (onsets, vowel marks, medials, codas, stacked medial over coda, -n, example blocks; the same px/em as the
+sample) + latest_key.png; one INDEX.md line naming both files. Equal-legibility ratios: _nb2 script 12.4 px/em vs Latin 16
+(Latin drawn x1.29): ink area nb2 .74 of Latin; _gf 10.7 px/em (Latin x1.49), .51 of Latin. Images: 02_nb2_rerender (re-render of 01), 03_pn2_packing_codas,
+04_pn2_new_medials. The sample's -n is drawn as a dot in the coda position (N_SLOT=dot; the user's decision), though the scores
+above use the mark.
+
+### v2 design space (step 3): only "v2 as drawn" done
+v2 as drawn (v2_sets.py: v2's 20 letters at their sheet widths + the ring for the empty onset, the same slots/marks/medials/codas
+as nb2): **69.1 / 80.8**, i.e. 0.9 behind nb2 at .95 and 1.5 behind at .99, 5 behind _gf; Latin 86.8 / 98.7. v2's letter set is
+therefore already close to the best rule-abiding bitstream set in this grammar. NOT done: the merged search space
+(FRAME=node pool + v2 neighbourhoods + full-frame codewords, v2 assignment as a start), v2 after local edits, the flagged
+rule violations. Constraint found: out/stroke_code.json holds only <= 3-stroke letters (2970); v2's letters need up to 10 node
+pieces (b), so the pool must be built from node pieces + a neighbourhood generator, with likeness/bit matrices computed for pool x pool
+(feature_code.py with FRAME=node, MAX_FEATS raised); and with 21 letters x thousands of codewords the same weak-bound problem as
+in certification applies to any "optimality" claim. Credit v2 to its author; never call the derivative Tejameskri.
+
+### Not done / remaining steps (updated)
+1. Stacked-layout-aware BLOCK_CROWD in code_assign (side medials + stacked coda in the glyph stream), then re-run the joint iteration
+   from pn2 and pk4 and re-score (default -n = mark above until the user decides dot or caret).
+2. Decide -n: dot (+6..7 saccades) vs caret overlap (equal at .95, -0.6 at .99) vs mark above. Dot size / weight: a heavier dot
+   (a 2-3 pen-width spot) was not tried; it would still count as a variant, not a feature.
+3. Certification: a real bound needs RLT-1 / Lagrangian (the GL bound is .0154 vs .0399). Restricted-domain optimality with 80-120
+   codewords per letter would strengthen the evidence (CP-SAT scales: 162 pairs in 100 s at 40).
+4. v2 combined space (above); v2 after local edits; rule flags.
+5. Full legibility grids for vowel marks and codas (all onset x mark/coda, frequency weighted, worst-pair ceiling); -n in coda_code's alphabet.
+6. Re-render with the reader's equal-legibility ratio for _pn2 (leg ladder for _pn2 not run; the pn2 renders reuse the "_pn2" fallback
+   or missing-file label: check INDEX.md).
+7. Rust port of the reader (only if bottlenecked): a saccade run (both criteria) takes ~9 min at 1 thread; the legibility ladder ~25 min.
+8. Tried and rejected for equal legibility: 95%-of-plateau size (Latin's ladder ends at 12 px/em).
+
+### Commits (local, not pushed)
+51ffde0 saccade_info; 6bf7817 code_assign/code_certify; d94f999 headline_render/interim_render; 68140e6 v2_sets; bc70c20 block_code/coda_code fixes;
+b9a898f interim_render INTERIM_MED; plus this handover.
