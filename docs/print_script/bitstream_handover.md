@@ -335,3 +335,248 @@ A crowded form can't be written, so a slot's bits are its capacity. `feature_par
   6. Tejameskri v2 reproducibility test in the node frame.
 
 - **User idea for the next session (2026-12-09):** the anusvara (-n) mark goes in its own slot away from the vowel marks, like the reduced coda slot but much thinner, with little whitespace. The slot is held open for -n alone. Score it against the headline -n sign on the fixed reader.
+
+## 2026-12-09: information-theory audit, saccades as the objective, block-aware search (AFK run)
+
+**Objective (from the user, 2026-12-09):** minimise the saccades needed to read a body of text. Bits per fixation,
+summed MI and capacity budgets are now pruning proxies only; every ranking below that decides something is by
+saccades per 100 words (rational reader, held-out Doxo chunks, bootstrap CI).
+
+### Audit (information theory)
+
+| # | Where | Claim | Verdict | Correct form / fix | Effect |
+|---|---|---|---|---|---|
+| 1 | saccade_info.py header, `_reader_tables` info, fixation_scores | per-glyph MI summed over a fixation = bits per fixation | wrong: unigram specific information summed per glyph is an upper bound (memoryless channel); overcounts by script | chain rule Σ I(X_i;Y_i \| X_<i) with the word as context: `INFO_MODE=word` (ctx_info_tables, CTX_TEST equality to 1.4e-5) | Latin 50.6 → ~4.2 bits/token unigram vs 2.1 perfect-in-context; derivative 6.7 / 4.0; proxy only now |
+| 2 | trigram_bits | Legge accuracy→bits line = model information | partly: line 50.6 vs model MI 48.5 (peripheral slots −11%) | `KAPPA_CAL=mi` variant; accuracy stays default | KAPPA 0.266 either way within 4% |
+| 3 | code_assign HUF/cx_term, block_code:222, coda_code:67 | Huffman lengths as a shape budget | wrong: shapes are not prefix codes (Kraft 1.54 / 1.25 > 1), hinge left no price below the Huffman length | `CX_COST=packing` (linear cost) | z had 2 bits at no cost; packing reprices |
+| 4 | 2-bit rule (MIN_BITS / SHAPE_MIN) | Hamming floor in class bits | checked, fine as design rule + pruning proxy; class bits concave in surprisal (5.4/7.6/8.5/9.0) | in fit mode it is a confusion floor | infeasible without inner corners at 2.0 (bracketed: 1.75 no, 1.5 yes at CX_TOP=11) → 1.5 used |
+| 5 | bit_fit units | fitted d² comparable with Huffman bits | checked, fine internally (∝ discrimination information, Bhattacharyya d²/8, ≈ 4 bits/unit); not commensurable with Huffman lengths | — | — |
+| 6 | frequency priors | | checked, fine (KL .004 bits) | — | — |
+| 7 | bit_budget supply vs demand | I(slot;Y) vs H(slot\|word) | mixed conditioning overstates surplus (holds by inequality) | report only | not fixed |
+| 8 | code_assign | bits int() | truncation bug | floats | fixed (b6525c1) |
+| 9 | tie-breakers | | PYTHONHASHSEED-dependent order | PYTHONHASHSEED=0 in all runs | noted |
+| 10 | code_assign sequence crowding | 1-D BG/CRM chain = block crowding | bug: chain cut at medials and codas, marks absent | `BLOCK_CROWD=1` from render geometry (66220c6) | 1-D under-counts ~1.85× (_gc 2.295 vs 1.243, _gf 2.238 vs 1.185 per adjacency); onset set changes (14 of 22 letters) |
+
+### The saccade reader (print_script/rational_reader.py; saccade_info SECTIONS=saccades)
+
+What follows the papers and what is ours (Zotero RKCF7P3X Legge, Klitz & Tjan 1997 Mr. Chips; MA9ZPSI2 Legge,
+Hooven, Klitz, Mansfield & Tjan 2002 Mr. Chips 2002; 2NIDIDME Bicknell & Levy 2010; RTM7WNVT Bicknell 2012):
+
+| Choice | Source |
+|---|---|
+| ideal observer: posterior over the lexicon from visual evidence × language model, updated across fixations | Mr. Chips 1997; Bicknell & Levy 2010 |
+| saccade rule: minimise the expected remaining uncertainty of the current word, ties to the furthest right | Mr. Chips 1997 (entropy rule, tie rule) |
+| landing noise sd = 0.87 + 0.084·\|amplitude\| characters | Bicknell & Levy 2010 (δ0, δ1; SWIFT) |
+| expectation over landing positions (5-point Gauss-Hermite) | ours (Mr. Chips sums over the landing distribution; quadrature is ours) |
+| identification criterion: posterior ≥ SAC_CRIT (.95) | Bicknell & Levy α/β thresholds (fitted α .88–.90); the value is ours, calibrated so Latin gives human-like regressions (11.6%, humans 10–15%) |
+| language model: Witten-Bell bigram over training chunks, back-off to the Doxo frequency blend | ours (Mr. Chips: unigram; Bicknell & Levy: unsmoothed bigram) |
+| visual evidence: our reader's confusion tables per eccentricity / effective size / crowding noise, sampled reads | ours (Mr. Chips: exact letters in a 9-slot window + low-res slots; B&L: Gaussian letter samples, Λ, asymmetric σ) |
+| crowding: Bouma edge, flanker amplitude by complexity, neighbouring lines | ours (earlier in saccade_info) |
+| score: saccades per 100 words incl. regressions, held-out (odd) 100-word chunks, bootstrap CI | ours (user's request) |
+
+Latin criterion ladder (153 held-out chunks): .8 → 67.9 /100 words (inter-word regressions 6.4%, misread 4.9%),
+.9 → 80.1 (9.4%, 2.7%), **.95 → 85.0 (11.6%, 1.4%)**, .99 → 98.9 (14.4%, .34%), .999 → 121.3 (14.7%, .08%). Mean
+saccade ~6 characters (Mr. Chips 2002: 6.27; humans 7–9): the reader is a bit short-sighted, as Mr. Chips was.
+
+### Calibration on published Latin / Hangul / Chinese data (saccade_info SECTIONS=hangul; out/hangul_calibration*.json)
+
+Published data only (no self-testing). Legge trigram method on our reader: uniform random trigrams, slots −6..6,
+span = width of the ≥ 80% accuracy profile, span bits by Legge's accuracy line. Glyphs: Noto Sans CJK (KR face: 66
+syllables, 6 V + 20 each CV / CVC / CVCC of common jamo; TC face: 26 common traditional characters of ≥ 15 strokes,
+our choice, not the paper's list); Latin DejaVu. The peripheral line is 10° in the lower field; its print
+magnification is not given in the summaries we have, so it is swept (×1, ×2, ×4, acuity-scaled ×7.9 = 1 + 10/E2).
+
+| Target (paper) | Published | Model, INNER_CROWD=0 | Model, INNER_CROWD=1 |
+|---|---|---|---|
+| visual span, Latin (Wang, He & Legge 2014) | ~10.5 slots | 8.8 slots | 8.8 (Latin skeletons are one part each: unchanged) |
+| visual span, complex Chinese (same) | ~4.5 slots | 8.2 slots: **fails** (complexity alone barely narrows the span) | **4.9 slots** |
+| Chinese / Latin span | .43 | .94 | .56 |
+| central / peripheral speed loss, Korean vs English (He, Baek & Legge 2018) | ×6.5 vs ×2.8 (Korean 2.3× the English loss) | span-bit ratio at ×2 print: Hangul 1.29 vs Latin 1.13; span slots Hangul 5.6 → 0 vs Latin 8.8 → 5.4 | span bits Hangul 1.41 vs Latin 1.13 (×1 print: 2.40 vs 1.71); direction right, size about half the published ratio in bits; in span slots Hangul collapses (4.4 → 0) while Latin keeps 5.4 |
+| syllable accuracy V > CV > CVC > CVCC (Korean J Cogn Sci, JAKO201622341792261) | monotone | central .79 / .89 / .92 / .88: fails | central .79 / .85 / .85 / .80 (CV ≥ CVC > CVCC; V low: the six ㅇ+vowel blocks only differ by the vowel stroke); periphery ×2: .64 / .56 / .49 / .45 = **monotone** |
+
+Acuity-scaled peripheral print (×7.9) removes crowding along the line entirely and gives peripheral ≥ central for
+every script: the wrong direction; any fixed magnification ≤ 2 gives the right one.
+
+**Fix (behind `INNER_CROWD=1`):** crowding between the parts of one glyph (its connected skeleton pieces), the same
+Bouma edge in the direction joining the parts (radial / tangential ellipse), mean over parts, added to the load. It is
+in crowd_fast.load (fixation scores), rational_reader (saccades) and the calibration. Latin is unchanged (its letters
+are one piece each), so KAPPA and the Latin numbers stand. **Recommendation: score block scripts with INNER_CROWD=1**
+(the only setting that reaches the Chinese span target; the Korean syllable order holds in the periphery).
+
+### What each slot must carry (print_script/slot_entropy.py → out/slot_entropy.json; c79b667)
+
+Bits per block over the lexicon (word list + frequency blend, frequency-weighted; the empty value is a symbol):
+
+| Slot | Values | H | H \| block | H \| block + neighbours | H \| rest of word | notes |
+|---|---|---|---|---|---|---|
+| onset | 22 | 4.11 | 3.35 | 1.58 | .40 | 21 of 231 pairs never compete |
+| medial (r l y w) | 5 | .32 | .16 | .03 | .002 | never compete: l/w, l/y, r/y; competing w/y .41, −/r .24, −/l .12, r/w .09 |
+| vowel | 6 | 2.37 | 1.78 | .69 | .12 | **onset share I(V;O) = .20 bits** (lexical, not ~0); competing a/o, e/o, a/e, i/u |
+| -n (alone) | 2 | .50 | .30 | .07 | .016 | |
+| coda l r m s | 5 | .84 | .51 | .12 | .022 | onset+vowel share I(C;O,V) = .28 |
+| coda slot with -n (K: − n l r m s) | 6 | 1.31 | .82 | .20 | .041 | a block never has two finals (raw finals: '' 23224, n 3388, l 1397, r 1336, s 1054, m 822, y 634, w 226), so -n joins the coda alphabet without losing anything; competing −/n .39, −/m .27, m/s .09, −/r .09; **m/n is not among the top 12** |
+| glide (y w) | 3 | .21 | .10 | .03 | .006 | |
+
+**-m / -n (user rule, DECISIONS.md 2026-12-09):** word-final, 1 word pair relies on it in the corpus lexicon (tom/ton;
+"tom" comes from the frequency blend, a name, not the word list); in the word list itself, none. Word-internal: 0
+pairs. So the -n/-m pair may sit at the general minimum (distinct signs, fine features never alone); later runs must
+not reintroduce a strong m/n separation.
+
+Medials never seen after onsets: l/r after most consonants (only clusters like pl, kr, bl...), f never takes w; q, w,
+∅ take none. Codas never follow the half-block (zero).
+
+### Scores: saccades per 100 words (rational reader, crit .95, h 13 px letters = Latin 16.7 px/em, 153 held-out chunks)
+
+Best layout by the bits proxy per alphabet, one seed unless noted (CI ±1.4–1.8). "Old measure" = bits per
+fixation (unigram, before the audit).
+
+| Set | Old measure (bits/fixation) | Saccades, INNER_CROWD=0 | **Saccades, INNER_CROWD=1 (recommended)** |
+|---|---|---|---|
+| Latin lowercase (same text, 16.7 px/em) | — | 87.3 (2 seeds, CI 85.5–89.3) | 86.8 (unchanged: one-piece letters) |
+| _gc (class bits, 2026-12-08) | 45.33 | 55.5 (2 seeds; best of 2 layouts) | 68.6 |
+| _gf (BIT_METRIC=fit, inner corners on) | 50.03 | 58.6 (2 seeds) | **64.8** |
+| v5 (v2-shape QAP baseline) | — | 70.9 (2 seeds) | 73.5 |
+| _nb2 (new: INNER_CORNERS=0, fit, coplaus, packing, BLOCK_CROWD, joint with codas) | — | 63.4 | 68.2 |
+| samples INNER_CORNERS=0: nf0 / nf2 / np0 / np2 / ncf0 / ncf1 / ncf2 / ncp0 / ncp1 | — | — | 67.5 / 67.5 / 68.3 / 66.8 / 67.2 / 68.1 / 67.6 / 68.0 / 69.9 |
+
+Findings:
+- **Within-glyph crowding moves the block-script scores by +9 to +13 saccades/100 words** (the Hangul/Chinese
+  calibration says it must be on); the block advantage over Latin shrinks from ~36% to ~21–25%.
+- **_gf (with curved inner corners) is still the best set (64.8).** Every INNER_CORNERS=0 set lands at 66.8–69.9. The
+  user's INNER_CORNERS=0 rule costs about 2–5 saccades/100 words on this reader (MIN_BITS had to drop to 1.5 to be
+  feasible at all). Flagged as a result that conflicts with a decision; the decision stands until the user says so.
+- **The search proxy does not rank like the saccade count:** Spearman ρ = −0.55 (p .10) over the 10 INNER_CORNERS=0
+  alphabets (proxy = coplaus + packing + block crowding objective, eval with CODA_CODE=coda_code_nb2). ncp0 has the
+  best proxy (.0401 vs ~.0420) and middling saccades; np2 the worst proxy and the fewest saccades. The spread (66.8–69.9)
+  is near the single-seed CI, so finalists need 2+ seeds; but the proxy should not prune within ~5% of the best.
+- The joint search (_nb1 → _nb2, converged at iteration 2) did not find ncp0, which beats it under its own objective
+  (.0401 vs .0420): the tabu starts miss it (see remaining steps: START_FROM, certification).
+- **1-D vs block crowding:** the 1-D chain under-counts sequence crowding ~1.85×; under BLOCK_CROWD 14 of 22 onset
+  codewords change (nb2 vs ncp0) — but the saccade count of the two is the same within noise (68.2 vs 68.0).
+
+### -n in the coda slot (user decision 2026-12-09; N_CODA=1)
+
+-n is a member of the coda slot (never co-occurs with l r m s or a glide, so nothing is lost). Shape (ours): one
+vertical stem over the coda zone (y .4–1), the fewest strokes of the coda alphabet; m/n at the general minimum only.
+Width without a medial = N_THIN_W × coda width (5/9 letter); with a medial the normal coda width (N_MED_W = 1).
+Saccades (_nb2, INNER_CROWD=1): headline -n mark 68.2; coda-slot -n at thin width .2 → 71.8, .35 → 71.9, .6 → 71.4,
+1.0 → 72.6. **The coda-slot -n costs ~3.5 saccades/100 words against the -n mark** (an extra glyph per -n block: more
+tokens, more crowding, more width), nearly independent of the thin width. Flagged as conflicting with the decision;
+not changed. The thin slot is drawn as its own narrow glyph after the block (render geometry of the coda column),
+which is the natural reading of "much thinner" in the current block grammar; if the user meant the -n to overlap
+the block's right side (no extra advance), that variant is not yet scored.
+
+### Medials (restricted slot r l y w)
+
+The medial slot of the block grammar (headline_render: sign hanging from the headline right of the onset, .46 high,
+.35 letter wide; saccade_info SIDE_MEDIALS=1) vs medials as full letters (saccade_info's earlier default, which is
+NOT the block grammar):
+
+| Medials | Shapes | Saccades (_nb2, INNER_CROWD=1) |
+|---|---|---|
+| full letters (old saccade_info default) | 4 | 68.2 |
+| slot, hand set (r /, l \\, y chevron, w ring) | 4 | 68.2 |
+| slot, shared set (r = y rising tick, l = w ring; never compete in the lexicon) | 2 | 70.2 (caveat: r/y and l/w collapse a few spellings; the reader's lexicon shrinks 10071 → 9799 forms) |
+
+Sharing shapes saves 2 shape descriptions (4 → 2) but costs 2 saccades/100 words: rejected. The medial-slot
+entropy is .32 bits per block (.002 given the word), so the four hand shapes stay.
+
+### Vowel marks and codas (not re-optimised this run)
+
+Mark layout used throughout: mark_optimizer "vowels + -n, both sides, ×1.0": i ring below-centre, e vee below-centre,
+o vee below-left, u stem below-left, zero caret below-centre, -n bar above-centre. Codas of _nb2 (coda_code joint
+with the onsets, block-aware): l = LRT, r = LRB, m = MPN, s = RBPN (feature codes). The full onset × mark and onset ×
+vowel × medial × coda legibility grid with a worst-pair ceiling is a remaining step.
+
+### Rust
+
+All searches and the reader tables are in Rust (code_local_search, crowd_matrix, crowd_context, reader_conf,
+info_tables). rational_reader.py is Python/numpy (vectorised over fixation points); one alphabet's full saccade run
+(tables + 153 held-out chunks, one seed) takes ~4.5 min wall at 1 thread, of which the reader is the larger part.
+**Not ported** to globasa_fast (no kernel; no fallback label needed yet). See remaining steps.
+
+### Remaining steps (for the next agent; executable without this session's context)
+
+Common environment (always): `cd print_script; export OMP_NUM_THREADS=1 RAYON_NUM_THREADS=1 MKL_NUM_THREADS=1
+OPENBLAS_NUM_THREADS=1 PYTHONHASHSEED=0 INNER_CORNERS=0`, every run under `nice -n 19`, at most 2 jobs at once.
+Absolute paths for every *.json env value (O=$PWD/out). Read docs/print_script/DECISIONS.md first.
+
+Search env (the "final objective"): `CX_TOP=11 MIN_BITS=1.5 SHAPE_MIN=1.5 BIT_METRIC=fit LAMBDAS=1 SEQ_W=1e-3
+WIDTH_W=.01 PEN_W=.01 JUNC_W=.01 INK_W=.01 X_W=.03 W_MODE=coplaus CX_COST=packing BLOCK_CROWD=1` (packing is now
+the default, 06cec15). MIN_BITS/SHAPE_MIN 2.0 and 1.75 are infeasible with INNER_CORNERS=0.
+
+Saccade scoring of an alphabet tag X (needs out/tejameskri_v3_qap$X.json — the legacy file name of the derivative's
+letter set; it is the bitstream set, not a v2 permutation, except _v5):
+`INNER_CROWD=1 QAP_TAG=$X TAG=_sacin$X LADDER=13 N_FIX=300 SECTIONS=saccades INFO_MODE=word SAC_TOP=1 SAC_SEEDS=1
+SAC_LATIN=0 nice -n 19 ../venv/bin/python saccade_info.py` (~4.5 min; finalists: SAC_TOP=2 SAC_SEEDS=2; Latin:
+SAC_LATIN=1). Result lines start "saccades, derivative h 13"; JSON in out/saccade_info_sacin$X.json.
+
+Done: audit; INFO_MODE=word; KAPPA_CAL; packing; BLOCK_CROWD; rational reader + calibration of SAC_CRIT; Hangul /
+Chinese calibration + INNER_CROWD; slot entropies; N_CODA sweep; medial-slot test; saccade scores above.
+
+1. **Seed the joint search with ncp0** (half-done; the run was cancelled before it started):
+   `CODA_CODE=$O/coda_code_nb2.json START_FROM=$O/code_assign_ncp.json TAG=_nb3 GLB=1 <search env> python
+   code_assign.py`, then `CODE_ASSIGN=$O/code_assign_nb3.json CODE_ROW=0 CODA_W=.5556 CODA_H=.6 TAG=_nb3 python
+   coda_code.py`, then `CODE_ASSIGN=... CODA_CODE=$O/coda_code_nb3.json TAG=_nb3 python bitstream_to_qap.py`, then
+   score. Script: scratchpad chain4.sh of this session (copy the commands; the scratchpad may be gone).
+2. **Certify the letter assignment** (user-approved 2026-12-09): prove the optimum or report a small gap instead of
+   only searching faster. Dynamic sparsification (John & Karrenbauer 2019, "Dynamic Sparsification for Quadratic
+   Assignment Problems"): linearise only letter pairs with significant co-plausibility W, add pairs while the bound
+   moves, solve with CP-SAT / MILP (OR-Tools is in the venv on Warehouse2). Dominance pruning: per-letter
+   Gilmore-Lawler bounds (code_assign GLB=1 has glb(); _nb2 objective .04196 vs GLB .01503 — a large gap), drop every
+   codeword that cannot beat the incumbent, as shorthand_bound.py does (expect 735 → a few dozen per letter). Symmetry:
+   one codeword per orbit (156 orbits; 99 with INNER_CORNERS=0 over 555 codes) where the cost is (nearly) invariant,
+   residual exact. Extras: BSA-style move ordering in code_local_search (costliest letters first); optional exact
+   4-letter subset repair via CP-SAT. Report the certified gap for the default settings (packing, coplaus,
+   BLOCK_CROWD) and whether the incumbent changes. Because the proxy ranks inversely to saccades within 5%
+   (ρ −.55), finalists from the certified neighbourhood must be re-ranked by saccades (2 seeds).
+3. **Combined design space including Tejameskri v2's letters** (user-approved; after step 2): FRAME=node pool + the
+   25 v2 letters (out/v2_node_replica.json) + their neighbourhoods (stroke edits, removals, additions within a few
+   bits), merged with the full-frame codewords. Loosen MAX_POOL_BITS / CX_TOP / X_MAX just enough to admit every v2
+   letter (b needs 10 features); report the settings; keep it tractable with step 2's pruning. One start = v2's own
+   assignment. Keep the rules (fine features never alone, featural onsets, assigned slots, packing, saccades decide);
+   where a v2 letter breaks a rule, flag rule + cost, don't drop it silently. Report saccades/100 words with renders
+   in out/interim/: v2 as drawn, v2 after local edits, the best combined set, _gf, Latin; which v2 letters survive,
+   change, and why. Naming: never "Tejameskri"/"v3" for the derivative; credit v2 to its author.
+4. **Vowel marks** over the full onset × mark grid (frequency-weighted + worst-pair ceiling; uniform marks, assigned
+   places). mark_optimizer / vowel_code exist; extend the scoring to all onset × mark pairs of the current set and
+   rank finalists by saccades. Report H(V | context) (table above) and the onset share (.20 bits, lexical).
+5. **Codas** like the vowel marks: legible with every onset/vowel/medial combination and next to every following
+   onset (full grid, worst-pair ceiling); savings only from the small alphabet and word context. -n is a coda-slot
+   member (N_CODA=1 in saccade_info; coda_code does not yet include it: add 'n' to its alphabet, frequency 3388 of
+   ~8800 finals, m/n at the general minimum only). Slot positions stay as the block grammar has them (DECISIONS.md);
+   only slot width/whitespace and the thin -n width may vary.
+6. **INNER_CORNERS=0 cost:** _gf (inner corners on) 64.8 vs best INNER_CORNERS=0 set 66.8. Ask the user whether to
+   keep the rule (decision stands meanwhile).
+7. **-n in the coda slot costs ~3.5 saccades** vs the -n mark (68.2 → 71.4–72.6 over thin widths .2–1.0). Ask the
+   user; also score the variant where the thin -n overlaps the block's right edge (no extra advance), which needs a
+   new geometry option in element_glyphs (saccade_info N_CODA).
+8. **Rust port of the reader** (only if runs get long): profile `RR.evaluate` (cProfile) on _gf; port the per-word
+   likelihood over cells + posterior update (rational_reader.py, Reader.passage / likelihood loop ~line 231) to
+   rust/globasa_fast with the Python path kept as reference (assert equal on one passage) and the label
+   "(fallback: globasa_fast has no rational_reader kernel)". Not started.
+9. **block_code.py / coda_code.py with default inputs fail** before the packing lines (main session, 2026-12-09):
+   block_code KeyError 'v' in medial_lines line 98, coda_code KeyError 'O' in block line 134 (feature_params renamed
+   features: ring 'O', marker 'v'). coda_code with CODE_ASSIGN=<code_assign json> CODE_ROW=0 still ran in this
+   session (joint runs). Fix before using the defaults.
+10. Interim renders: out/interim/ (NN_<stage>.png, latest.png, INDEX.md) via headline_render.py:
+   `QAP_TAG=$X CODE_ASSIGN=$O/code_assign$X.json CODE_ROW=0 MED_MARKERS=$O/block_code_gf.json MED_GAP=.2
+   CODA_CODE=$O/coda_code$X.json OUT_TAG=_interim python headline_render.py` → out/fonts/headline$X_interim.png;
+   stack new over the _gf render. headline_render draws the -n as a dot (not yet the coda-slot -n) and has no key
+   sheet; a key (onset × vowel + medial + coda + -n) renderer is still missing.
+
+### Open decisions for the user
+- Keep INNER_CORNERS=0 although it costs ~2–5 saccades/100 words against _gf?
+- Keep -n in the coda slot although it costs ~3.5 saccades/100 words against the -n mark? Or try the overlapping thin -n?
+- Score block scripts with INNER_CROWD=1 by default (recommended by the calibration)?
+- SAC_CRIT .95 (Latin regressions 11.6%) or .99 (14.4%)? Both inside the human range; rankings at .95 only.
+
+### Interim renders (untracked)
+print_script/out/interim/01_nb2_joint_block.png (+ latest.png, INDEX.md): the _nb2 passage (line and mincho styles,
+Latin at the same px/em) above the _gf headline render. Note: the _gf render needs INNER_CORNERS=1 (its codes use
+inner-corner features such as "6'"; KeyError otherwise).
+
+### Commits of this run (local, not pushed)
+3f3c6c6, b6525c1 (audit fixes: INFO_MODE=word, KAPPA_CAL, coplaus, EVAL_FROM, GLB, float bits); 66220c6 BLOCK_CROWD;
+6db447d slot_entropy.py; 927dc46 rational reader + saccades + Hangul calibration + INNER_CROWD + N_CODA + side
+medials; 971e94e code_assign N_CODA namespace fix; this handover section.
