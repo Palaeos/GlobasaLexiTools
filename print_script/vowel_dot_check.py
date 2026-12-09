@@ -22,7 +22,7 @@ bc = json.load(open(os.path.join(HERE, "out", "block_code_pn2.json"), encoding="
 H1, H2 = bc["hard1"], bc["hard2"]
 R = HS.V_DOT_R
 box = (0., -HS.LIFT - HS.TICK - .02, ASPECT + .45, 1.)
-NR, NGAP = .05, .15
+NR, NGAP = float(os.environ.get('N_DOT_R', .05)), .15
 
 
 def letter(code):
@@ -33,9 +33,8 @@ def sign(kind):
     return [[(x * ASPECT, y) for x, y in l] for l in HS.sign_lines(kind, None, ASPECT)] if kind else []
 
 
-def ndot():                                         # the -n dot in the coda position (bottom right, narrow slot)
-    cx = ASPECT + NGAP + NR / ASPECT * ASPECT * 0 + NR
-    return [[(cx + NR * np.cos(t), .78 + NR * np.sin(t)) for t in np.linspace(0, 2 * np.pi, 17)]] + [[(cx, .78)]]
+def ndot():                                         # the -n dot in the coda position (bottom right): a solid blob
+    return [[(ASPECT + NGAP + NR / ASPECT * ASPECT * 0 + NR, .78)] * (round(NR * 100) + 2)]
 
 
 def likeness(blocks):
@@ -77,3 +76,9 @@ for cat in CATS:
           f"{nbad} onsets >= 1-bit, {nmid} between")
     out[cat] = {"worst_onset": worst, "worst": float(res[worst][cat]), "n_ge_1bit": nbad, "n_between": nmid}
 json.dump({"radius": R, "per_onset": res, "summary": out}, open(os.path.join(HERE, "out", f"vowel_dot_check_r{R:g}.json"), "w"), indent=1, default=float)
+
+tb = [c for c in res if any(f in ca[c] for f in "TB")]          # onsets with a top or bottom bar
+print(f"onsets with a T or B bar ({len(tb)}): worst per category")
+for cat in CATS:
+    w_ = max(tb, key=lambda c: res[c][cat])
+    print(f"  {cat}: {w_} ({ca[w_]}) {res[w_][cat]:.2e}")

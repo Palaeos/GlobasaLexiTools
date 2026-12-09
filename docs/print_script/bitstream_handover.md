@@ -732,3 +732,56 @@ Vowel marks as line bit (tick present / free dot) x side bit (L/R), headline-sig
 No dot code beats the current marks; c3 ties them. Dots for i/e (a) are clearly bad (the fat dot is crowded by the onset). Radius bracketing of the vowel dot (.07/.14) was not run.
 
 Confusion check (vowel_dot_check.py, V_DOT_R .10, all 21 onsets; 1-bit level 2.3e-3, 2-bit level 2.6e-5): dot vs no mark worst onset l 2.63e-5 (just at the 2-bit level, 0 onsets at 1-bit); line bit alone worst n 3.8e-4; both bits worst l 3.75e-5; tick vs no mark worst n 1.4e-3; vowel dot-R vs -n dot in the coda position worst l 5.3e-5 (clear). Side bit alone (dot-L vs dot-R) is at the 1-bit level for all 21 onsets (worst, the empty onset, 3.3e-2), as expected for a one-bit contrast. Not done: separate T/B-bar worst case beyond these per-onset maxima, and a key render of the best vowel variant or of the R .05 dot (headline_render lacks HS_SIGNS support).
+
+### 2026-12-09 (night): solid-blob reader, rescored dots and vowel codes
+
+**Reader fix (user decision: dots are solid blobs; the ring model was wrong).** A solid dot is one blob line (n identical points = radius (n - 2) / 100
+letter heights; saccade_info.disc_lines, headline_signs.disc). human_reader.split_blobs takes it out of the stroke descriptor; blob_vec adds an isotropic,
+energy-only response: equal weight in the 4 line-orientation channels at the centre (orientation-averaged centre-surround / DoG blob detection: Marr and
+Hildreth 1980, Lindeberg 1998; Gabor-energy channels in letter models), no curve, termination or intersection features. Weight per channel = BLOB_NORM (.75) x ink
+area / pen-dot area, so a blob the size of a pen-width dot has the norm of the old pen-width dot (a 1-point line, unchanged code path: the headline pen -n dot scores
+as before). Linear in area, no saturation. The Rust reader gets the plain lines and the blob energy is added in Python (Rust untouched); HR.confusion uses the Python
+reader when blobs are present; complexity() paints blobs as filled discs (rings had counted perimeter).
+Sanity (reader alone, 9 x 13 px): distance from "no mark" rises monotonically with R (.147 / .288 / .588 / 1.15 / 1.91 for R .05 / .07 / .10 / .14 / .18); blob vs
+a ring of the same size: confusion .015 of 3 (not read as C/O). Blob vs a small + and x of the same extent, a tick, a caret and the r / y medials: distance 3.6-4.3
+noise units at R .05 (confusion <= 4e-4, between the 1- and 2-bit levels), 11-12 at R .10, >= 21 at R >= .14 (confusion 0). The blob's norm exceeds the strokes' (R .10: 9.0 vs 4.9
+for a +), so it separates on energy; sharing the orientation channels does not make it look like a + or x. No separate channel needed.
+
+**-n dot, solid (gap .15 unless stated), _pn2, new medials, STACK=1, mark-above layout; ring score for comparison (.95 / .99):**
+
+| R | gap | ring | solid |
+|---|---|---|---|
+| .05 | .15 | 71.5 / 81.0 | 81.6 / 92.9 |
+| .07 | .15 | 71.8 / 82.1 | 75.4 / 84.9 |
+| .10 | .15 | (.10 gap .08: 78.5 / 89.9) | 82.0 / 92.9 |
+| .14 | .15 | 76.8 / 88.2 | 80.8 / 92.1 |
+| .18 | .15 | (.18 gap .08: 76.1 / 88.7) | 77.1 / 86.2 |
+| .07 | .08 | 71.7 / 82.0 | 76.2 / 84.2 |
+| .07 | .30 | 72.7 / 81.6 | 82.2 / 94.3 |
+
+Caret overlap 68.5 / 77.8 and mark above 69.6 / 79.0 remain better. The solid dot is NOT monotone in R (noise about 1.4, but .07 and .18 stand out) and is worse than the rings at every R: the rings'
+curve channels had made a small dot far more distinct than a pen dot; a solid R .05 dot (about 1.3 px^2, the pen dot's area) scores like the pen-width dot did. Best solid: R .07 gap .15 (gap .08 equal, .30 worse).
+
+**Vowel codes, solid vowel dot R .10, -n dot R .05 gap .15, headline-sign mode (.95 / .99; ring in brackets):**
+
+| Variant | Signs | solid | ring |
+|---|---|---|---|
+| base | hand ticks / carets | 75.7 / 84.5 | 70.2 / 80.9 |
+| c3 | i dot-L, e tick-L, o dot-R, u tick-R | 71.8 / 78.9 | 70.4 / 80.7 |
+| c4 | i dot-R, e tick-R, o dot-L, u tick-L | 71.0 / 78.5 | 70.9 / 81.1 |
+| c1 | i tick-L, e tick-R, o dot-L, u dot-R | 71.0 / 80.9 | 71.7 / 81.7 |
+| b | o dot-R, u dot-L | 72.4 / 80.5 | 71.6 / 83.3 |
+
+With solid blobs the line-bit code beats the hand marks by 4 to 5 saccades (base 75.7 here is the hand signs with the weak R .05 -n dot). Vowel dot radius for c4:
+
+| vowel dot R | .95 | .99 |
+|---|---|---|
+| .07 | 80.3 | 90.8 |
+| .10 | 71.0 | 78.5 |
+| .14 | **66.1** | **74.2** |
+
+c4 with R .14 (66.1 / 74.2) is the best script score so far (_pn2 68.2 / 77.7; _gf 64.8 / 74.4). Strongly size dependent (R .07 is worse than the hand marks): a large solid vowel dot is a strong salient feature. One seed, CI about +-1.5; larger radii (.18) not run; the fat vowel dot costs ink and band height not counted here beyond complexity.
+
+vowel_dot_check.py (blobs, int64 fix, out/vowel_dot_check_r{R}.json written, per-onset worst case for the 18 onsets with a T or B bar; likeness vs 1-bit 2.3e-3 / 2-bit 2.6e-5):
+R .10: dot vs no mark worst s (RB) 2.4e-4 (between levels); line bit worst n (LTMB~) 1.3e-5; both bits worst n 8.8e-6; vowel dot-R vs -n dot worst s (RB) 1.8e-4. R .14: dot vs none 1.4e-11, line bit 8.5e-12, both bits 4.1e-12, dot vs -n dot 1.4e-10 (the -n dot is R .05, the vowel dot R .14: size differs). The side bit alone (L vs R) stays at the 1-bit level on all 21 onsets (worst, the empty onset, 3.3e-2), as for ticks. The worst onsets with T or B bars are s (RB) and n (LTMB~): both separate cleanly at R .14, nothing is confusable.
+Keys: out/interim/05_pn2_solid_ndot(_key).png (solid -n R .07 gap .15) and 06_pn2_solid_vowels_c4(_key).png (c4, vowel dot R .14, -n dot R .05; not committed, images). headline_render now has HS_SIGNS / V_DOT_R support and draws blobs filled.
