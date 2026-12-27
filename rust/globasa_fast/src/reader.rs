@@ -124,15 +124,27 @@ fn splat(out: &mut [f32], pts: &[Pt], wts: Option<&[f64]>, g: &[Pt], sigma: f64,
     if pts.is_empty() {
         return;
     }
+    // the Gaussian is separable and the grid is a row-major lattice: nx + ny exps per point instead of nx * ny
     let s2 = 2.0 * sigma * sigma;
-    for (k, &node) in g.iter().enumerate() {
-        let mut acc = 0.0f64;
-        for (i, &p) in pts.iter().enumerate() {
-            let (x, y) = (p.0 * w, p.1 * h);
-            let e = (-((x - node.0).powi(2) + (y - node.1).powi(2)) / s2).exp();
-            acc += e * wts.map_or(1.0, |v| v[i]);
+    let nx = g.iter().take_while(|p| p.1 == g[0].1).count();
+    let ny = g.len() / nx;
+    let mut acc = vec![0.0f64; g.len()];
+    let mut ex = vec![0.0f64; nx];
+    for (i, &p) in pts.iter().enumerate() {
+        let (x, y) = (p.0 * w, p.1 * h);
+        let wt = wts.map_or(1.0, |v| v[i]);
+        for (e, n) in ex.iter_mut().zip(&g[..nx]) {
+            *e = (-(x - n.0).powi(2) / s2).exp();
         }
-        out[k] = (mult * acc) as f32;
+        for iy in 0..ny {
+            let ey = wt * (-(y - g[iy * nx].1).powi(2) / s2).exp();
+            for (a, e) in acc[iy * nx..(iy + 1) * nx].iter_mut().zip(&ex) {
+                *a += ey * e;
+            }
+        }
+    }
+    for (o, a) in out.iter_mut().zip(&acc) {
+        *o = (mult * a) as f32;
     }
 }
 
