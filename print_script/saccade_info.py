@@ -1748,13 +1748,32 @@ if "saccades" in SECTIONS:
     res["saccades"] = {"method": "rational_reader.py (header)", "crit": SAC_CRIT, "seeds": SAC_SEEDS,
                        "latin": [], "derivative": []}
 
+    # SAC_ENGINE: rust (default when globasa_fast.rr_passages is built), python (the reference, per-passage random tapes) or
+    # legacy (the original loop with its own random stream, older runs). SAC_PARITY=N: first compare python and rust on N passages.
+    SAC_ENGINE = os.environ.get("SAC_ENGINE") or ("rust" if getattr(HR._fast(), "rr_passages", None) else "legacy")
+    if SAC_ENGINE == "legacy" and not os.environ.get("SAC_ENGINE"):
+        print("(fallback: globasa_fast.rr_passages not built) saccade scoring in Python, slow", flush=True)
+    SAC_PARITY = int(os.environ.get("SAC_PARITY", 0))
+
     def sac_eval(sd, crit_p):
-        rs = [RR.evaluate(MODEL, sd, crit_p, seed=k, chunks=SAC_CHUNKS) for k in range(SAC_SEEDS)]
+        if SAC_PARITY and SAC_ENGINE == "rust":
+            a = RR.evaluate(MODEL, sd, crit_p, seed=0, chunks=SAC_PARITY, engine="python")["rows"]
+            b = RR.evaluate(MODEL, sd, crit_p, seed=0, chunks=SAC_PARITY, engine="rust")["rows"]
+            keys = ("saccades", "words", "regressions", "interword_regressions", "forced", "wrong")
+            bad = [(i, k_, ra[k_], rb[k_]) for i, (ra, rb) in enumerate(zip(a, b)) for k_ in keys if ra[k_] != rb[k_]]
+            damp = max(abs(ra["amp_chars"] - rb["amp_chars"]) for ra, rb in zip(a, b))
+            print(f"  PARITY crit {crit_p}: {len(a)} passages, {sum(r['saccades'] for r in a):.0f} saccades (python) vs "
+                  f"{sum(r['saccades'] for r in b):.0f} (rust); count mismatches {len(bad)} {bad[:6]}; max |amp diff| {damp:.2e}", flush=True)
+        eng = None if SAC_ENGINE == "legacy" else SAC_ENGINE
+        rs = [RR.evaluate(MODEL, sd, crit_p, seed=k, chunks=SAC_CHUNKS, engine=eng) for k in range(SAC_SEEDS)]
         out = {k: float(np.mean([r[k] for r in rs])) for k in ("saccades_per_100_words", "regression_share",
                                                                "forced_per_100_words", "misidentified_per_100_words")}
         out["ci95"] = [float(np.mean([r["ci95"][0] for r in rs])), float(np.mean([r["ci95"][1] for r in rs]))]
         out["by_seed"] = [round(r["saccades_per_100_words"], 2) for r in rs]
         out["chunks"], out["crit"] = rs[0]["chunks"], crit_p
+        if eng is not None:                  # per passage (same random tapes for every set): paired differences between sets
+            out["per_passage_by_seed"] = [[round(v, 3) for v in r["per_passage"]] for r in rs]
+            out["engine"] = eng
         return out
 
     lat_parts = [([l for l, _, _ in LAT_SK], LAT_SIZES, LAT_GW, LAT_GH, LAT_CX, LAT_GRID, TW_UPRIGHT)]

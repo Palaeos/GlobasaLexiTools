@@ -283,8 +283,79 @@ class Reader:
                 "wrong": int(wrong), "amp_chars": amp_sum}
 
 
-def evaluate(P, s, crit_p=.99, seed=0, chunks=None, **kw):
-    """Held-out score: saccades per 100 words over the odd chunks (bigram from the even chunks)."""
+class TapeRNG:
+    """Random numbers from pre-drawn per-passage tapes (uniforms, standard normals), consumed in the order the Rust port uses
+    (globasa_fast.rr_passages): so both engines see the same numbers and must give the same counts."""
+
+    def __init__(self, u, n):
+        self.u, self.n, self.pu, self.pn = u, n, 0, 0
+
+    def random(self, k):
+        out = self.u[self.pu:self.pu + k]
+        assert len(out) == k, "uniform tape exhausted"
+        self.pu += k
+        return out
+
+    def normal(self, mu, sd):
+        v = self.n[self.pn]
+        self.pn += 1
+        return mu + sd * v
+
+
+TAPE_U, TAPE_N = 600000, 6000          # tape lengths per passage (fixations x 2 x glyphs in view; one normal per fixation)
+
+
+def tapes_for(seed, chunk):
+    rng = np.random.default_rng([seed, chunk])
+    return rng.random(TAPE_U), rng.standard_normal(TAPE_N)
+
+
+def rust_passages(R, passages, tapes):
+    """All passages through globasa_fast.rr_passages (parallel); same counts as Reader.passage with the same tapes."""
+    import fast_ext
+    fast = fast_ext.fast
+    P, s = R.P, R.s
+    words = s["words"]
+    lens = sorted(R.groups)
+    gseq = [np.ascontiguousarray(R.groups[L][1], np.int64).ravel().tolist() for L in lens]
+    lofw = lambda wi: int(R.ends[wi] - R.starts[wi])
+    nw = len(words)
+    true_idx, prior_off, chunks_, off = [-1] * nw, [-1] * nw, [], 0
+    for (w0, w1) in passages:
+        for wi in range(w0, w1):
+            L = lofw(wi)
+            ws = R.groups[L][0]
+            true_idx[wi] = R.gidx[L].get(words[wi], -1)
+            lp = R.lm.log_prior(words[wi - 1] if wi > 0 else None, ws)
+            prior_off[wi] = off
+            off += len(lp)
+            chunks_.append(lp)
+    priors = np.concatenate(chunks_)
+    inner = s.get("inner")
+    use_inner = inner is not None and getattr(P, "INNER_CROWD", False)
+    nt = s["amp"].shape[0]
+    inner_v = [[(float(a), float(b)) for a, b in np.asarray(inner[t][0]).reshape(-1, 2)] if use_inner else [] for t in range(nt)]
+    inner_np = [float(inner[t][1]) if use_inner else 1. for t in range(nt)]
+    size_px = float(s["size_px"])
+    e0 = float(s["eff_of"](size_px, 0.))
+    unit = size_px / e0
+    assert abs(float(s["eff_of"](size_px, P.E2_DEG)) - e0 / 2) < 1e-9 * e0, "eff_of is not s / (1 + phi / E2) / unit"
+    consts = [P.DEG_PER_PX, P.B_RAD, P.B_TAN, P.S_FOV_DEG, P.EDGE_P, P.KAPPA, P.EXT_DEG, float(P.FLANK_K), size_px, P.E2_DEG, unit,
+              R.char_deg, R.crit_p, TIE, float(R.max_fix), float(R.ahead), R.sd[0], R.sd[1]]
+    out = fast.rr_passages(R.x, [int(t) for t in R.types], [int(e) for e in R.ends], np.ascontiguousarray(s["amp"], np.float64),
+                           [float(v) for v in R.mean_amp], [float(v) for v in R.phis], [float(v) for v in R.wl], inner_v, inner_np,
+                           bool(use_inner), [float(v) for v in R.ge], [float(v) for v in R.gm], np.ascontiguousarray(s["ibar"], np.float64),
+                           np.ascontiguousarray(s["cellP"], np.float32), np.ascontiguousarray(R.cum, np.float32), lens, gseq,
+                           true_idx, prior_off, priors, list(passages), [t[0] for t in tapes], [t[1] for t in tapes],
+                           [float(v) for v in GHZ], [float(v) for v in GHW], [float(v) for v in consts])
+    keys = ["saccades", "words", "regressions", "interword_regressions", "forced", "wrong", "amp_chars", "fixations"]
+    return [dict(zip(keys, map(float, r))) for r in out]
+
+
+def evaluate(P, s, crit_p=.99, seed=0, chunks=None, engine=None, **kw):
+    """Held-out score: saccades per 100 words over the odd chunks (bigram from the even chunks). engine=None: the original
+    Python loop with its own random stream. engine "python" / "rust": per-passage random tapes (tapes_for(seed, chunk)), so
+    the two engines agree passage by passage and sets can be compared by paired differences per passage."""
     words = s["words"]
     n_ch = len(words) // CHUNK
     train = [w for c in range(0, n_ch, 2) for w in words[c * CHUNK:(c + 1) * CHUNK]]
@@ -293,7 +364,17 @@ def evaluate(P, s, crit_p=.99, seed=0, chunks=None, **kw):
     if chunks:
         test = test[:chunks]
     R = Reader(P, s, lm, crit_p, seed, **kw)
-    rows = [R.passage(c * CHUNK, (c + 1) * CHUNK) for c in test]
+    if engine is None:
+        rows = [R.passage(c * CHUNK, (c + 1) * CHUNK) for c in test]
+    else:
+        tapes = [tapes_for(seed, c) for c in test]
+        if engine == "rust":
+            rows = rust_passages(R, [(c * CHUNK, (c + 1) * CHUNK) for c in test], tapes)
+        else:
+            rows = []
+            for c, (u, n) in zip(test, tapes):
+                R.rng = TapeRNG(u, n)
+                rows.append(R.passage(c * CHUNK, (c + 1) * CHUNK))
     per = np.array([100 * r["saccades"] / r["words"] for r in rows])
     bs = np.random.default_rng(1).choice(per, (2000, len(per)))
     tot = {k: sum(r[k] for r in rows) for k in rows[0]}
@@ -306,4 +387,4 @@ def evaluate(P, s, crit_p=.99, seed=0, chunks=None, **kw):
             "interword_regression_share": tot["interword_regressions"] / max(tot["saccades"], 1),
             "forced_per_100_words": 100 * tot["forced"] / tot["words"],
             "misidentified_per_100_words": 100 * tot["wrong"] / tot["words"],
-            "chunks": len(rows), "words": tot["words"], "crit": crit_p, "seed": seed}
+            "chunks": len(rows), "words": tot["words"], "crit": crit_p, "seed": seed, "per_passage": per.tolist(), "rows": rows}
