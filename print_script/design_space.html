@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Print script: bits to letters</title>
+<meta name="claude:search" content="An interactive explainer of how a featural print script is designed: letters are sets of strokes on a 3 by 3 grid of points. Switch between five stroke frames, click strokes on a large grid, see ghosts of strokes a frame cannot draw, sharp and rounded drawings, tiers from coarse to fine, a compare view, and a gallery of valid letters streamed from a background worker. Further sections cover fitted letter distances, syllable-block slots, the search pipeline and saccade scores. Like a type specimen proof sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600;7..72,800&family=Public+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a punch-cutter's proof sheet, precise and quiet
+   IDEA: the letter frame as a proof, strokes switched on like type features
+   PICTURE: the live frame editor and its drawn letter, large, at the top
+   COLOUR and TYPE: paper and ink, one proof-mark red for bits that are on; Literata + Public Sans
+   LAYOUT: design space first (frames, editor, compare, gallery), then distance, slots, pipeline, scores */
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#141311);--ink:light-dark(#1b1a18,#ecebe6);--mut:light-dark(#6d6a63,#a19d94);--line:light-dark(#dcd8cf,#36332e);--red:light-dark(#c8102e,#ff5a6e);--card:light-dark(#fff,#1d1c19);--blue:light-dark(#2d5f8a,#7fb2dd)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Public Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:Literata,Georgia,serif;font-weight:800;line-height:1.1;text-wrap:balance;margin:0 0 .4em}
+h1{font-size:clamp(28px,4.2vw,46px)}h2{font-size:clamp(22px,2.6vw,30px);margin-top:.2em}h3{font-size:19px;margin-top:1.4em}
+p{max-width:68ch;margin:.4em 0 .9em}.mut{color:var(--mut)}small,.small{font-size:13.5px}
+.ex{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);align-items:start;margin-top:18px}
+@media(max-width:760px){.ex{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px}
+svg{display:block;max-width:100%;height:auto}
+#ed .hit{stroke:transparent;stroke-width:26;cursor:pointer;fill:none}
+#ed .off{stroke:var(--line);stroke-width:4;fill:none;stroke-linecap:round}
+#ed .ghost{stroke:var(--blue);stroke-width:5;fill:none;stroke-linecap:round;stroke-dasharray:3 9;opacity:.9}
+#ed .on{stroke:var(--red);fill:none;stroke-linecap:round;stroke-linejoin:round}
+#ed text{fill:var(--mut);font:600 13px "Public Sans",sans-serif}
+#ed .vq{fill:var(--red)}#ed .node{font-size:11px;opacity:.8}#ed .lbl-on{fill:var(--red)}
+#ed .hit:focus-visible{stroke:var(--red);stroke-opacity:.35;outline:none}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.seg button,.btns button,.presets button,.pg button{font:600 14.5px "Public Sans",sans-serif;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:4px;cursor:pointer}
+.seg button[aria-checked=true]{border-color:var(--red);color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}
+.seg button:focus-visible,.btns button:focus-visible,.presets button:focus-visible,.bit:focus-visible,.pg button:focus-visible,.gi:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
+.btns button:disabled,.pg button:disabled{opacity:.45;cursor:not-allowed}
+.bits{display:grid;grid-template-columns:repeat(auto-fill,minmax(50px,1fr));gap:3px;margin:12px 0 4px}
+.bit{border:1px solid var(--line);border-radius:3px;text-align:center;padding:4px 0;font-size:12px;cursor:pointer;background:none;color:var(--ink);font-family:inherit;min-height:44px;line-height:1.2}
+.bit b{display:block;font-size:15px}.bit.on{background:var(--red);color:#fff;border-color:var(--red)}.bit.gh{border-style:dashed;color:var(--blue);border-color:var(--blue)}
+.bit:disabled{opacity:.5;cursor:not-allowed}
+.big{font-family:Literata,serif;font-size:clamp(34px,5vw,50px);font-weight:800;line-height:1}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+.presets button.cur{border-color:var(--red);color:var(--red)}.presets button.chg::after{content:"≠";color:var(--blue);margin-left:3px}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}td.n,th.n{text-align:right;white-space:nowrap}
+.tw{overflow-x:auto}
+.row{display:grid;grid-template-columns:9em minmax(0,1fr) 4em;gap:10px;align-items:center;margin:6px 0}
+.bar{height:18px;background:var(--ink);border-radius:2px}.bar.hl{background:var(--red)}.bar.alt{background:var(--blue)}
+.fig2 svg{width:100%}.fig2 text{font:14px "Public Sans",sans-serif;fill:currentColor}
+figure{margin:0}figcaption{font-size:14px;color:var(--mut);margin-top:8px;max-width:72ch}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:24px}
+code{font-size:14px;overflow-wrap:anywhere}
+.scroll{display:flex;gap:18px;overflow-x:auto;font-size:15px;padding:10px max(5vw,16px);border-bottom:1px solid var(--line)}.scroll a{flex:none;color:var(--ink)}
+.rd{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;font-size:14.5px;margin:10px 0}
+.rd dt{color:var(--mut)}.rd dd{margin:0}.bad{color:var(--red);font-weight:600}.good{font-weight:600}
+.tier{display:inline-block;padding:0 7px;border-radius:10px;background:var(--ink);color:var(--bg);font-size:12.5px;font-weight:600}
+.pair{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end;margin:12px 0}.pair figure{text-align:center;font-size:13px;color:var(--mut)}
+.cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.cmp>div{border:1px solid var(--line);border-radius:6px;padding:10px;background:var(--card);font-size:13.5px}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin:12px 0}
+.gi{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:5px;padding:6px 4px;cursor:pointer;font:12.5px "Public Sans",sans-serif;min-height:44px}
+.gi:hover{border-color:var(--red)}
+.filters{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;font-size:14.5px}
+.filters label{display:inline-flex;gap:6px;align-items:center;min-height:32px}
+select{font:14.5px "Public Sans",sans-serif;min-height:36px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+.pg{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+details{margin:8px 0}summary{cursor:pointer;font-weight:600}
+dl.terms{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;max-width:80ch;font-size:15px}dl.terms dt{font-weight:600}dl.terms dd{margin:0}
+@media(max-width:520px){dl.terms{grid-template-columns:1fr}}
+.sylcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:12px 0}.sc{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px;display:flex;flex-direction:column;align-items:center}.sc figcaption{font-size:13px;text-align:center}.sc svg{max-width:100%;height:auto;color:var(--ink)}.ctl{display:flex;flex-wrap:wrap;gap:10px 16px;margin:0 0 12px;align-items:center}.lbl{margin:8px 0 4px;font-weight:600;font-size:14.5px}.small{font-size:14px}.mut{color:var(--mut)}.sylbig{overflow-x:auto;color:var(--ink)}.sylsmall{overflow-x:auto;color:var(--ink)}[hidden]{display:none!important}
+</style></head><body>
+<nav class="scroll"><a href="#frame">Frames</a><a href="#compare">Compare</a><a href="#browse">Browse</a><a href="#size">Size</a><a href="#distance">Distance</a><a href="#slots">Block slots</a><a href="#pipeline">Pipeline</a><a href="#scores">Scores</a></nav>
+<section class="band" id="frame">
+<h1>A letter is a set of strokes on a frame; the reader sets what each stroke costs</h1>
+<p>Every onset letter is a <b>codeword</b>: a set of strokes on a fixed grid of nine points, <b>a b c / d e f / g h i</b> (top row first). Each stroke is one bit of the bitstream, on or off. A <b>frame</b> says which strokes exist and how corners can be curved. The design under review is the new <b>Quadrant</b> frames, which replace the four separate corner bits by one rounding bit per letter. Pick a frame, click strokes on the grid, and the page checks the letter against the rules the search will use. Curved inner corners and quarter positions stay off, as in the current settings.</p>
+<div class="tw"><table class="stack"><thead><tr><th>Frame</th><th>Strokes</th><th>Rounding</th><th>Status</th></tr></thead><tbody>
+<tr><td><b>Full</b></td><td>8 full stems, bars and diagonals</td><td>4 corner bits</td><td>The current sets. Fitted values below.</td></tr>
+<tr><td><b>Half</b></td><td>16: the full strokes cut in half</td><td>4 corner bits</td><td>Replaced by Quadrant.</td></tr>
+<tr><td><b>Quadrant</b></td><td>20: Half + 4 short diagonals</td><td>1 rounding bit per letter</td><td>New. Comparison for the steep strokes.</td></tr>
+<tr><td><b>Quadrant + steep</b></td><td>28: Quadrant + 8 steep diagonals</td><td>1 rounding bit per letter</td><td>New. The search space; its tier 1 opens first.</td></tr>
+<tr><td><b>Node</b></td><td>28: Quadrant + 8 steep diagonals</td><td>4 corner bits (older)</td><td>For comparison only.</td></tr>
+</tbody></table></div>
+<dl class="terms" style="margin-top:14px">
+<dt>Steep stroke</dt><dd>From an edge midpoint to a far corner, such as d–c. Long and coarse.</dd>
+<dt>Short diagonal</dt><dd>Between two edge midpoints, such as b–d.</dd>
+<dt>Tier</dt><dd>How fine a letter's finest stroke is. 1: full strokes (steep strokes too). 2: half strokes. 3: short diagonals. 4: curved corners or the rounding bit. The search opens a finer tier only when the coarser ones are used up.</dd>
+<dt>Pen stroke</dt><dd>One run of the pen. Two collinear halves are one pen stroke, and a rounded corner joins the two strokes that form it.</dd>
+<dt>Orientation rule</dt><dd>Letters of the Quadrant frames must be valid upright and turned 180°, the two ways lines are written. The 30° angle and .3 gap rules are measured at the letter's width of .75. Full, Half and Node keep the older rule: valid in all 8 orientations (four turns, mirrored and flipped).</dd>
+<dt>Ghost</dt><dd>A stroke the letter has but the chosen frame cannot draw. It shows as a dashed blue line and stays in the letter, so switching back restores it.</dd>
+</dl>
+<p><b>Why steep strokes.</b> They are open to every letter, and no letter is given them by hand. Frequent letters pay more for complexity, so they compete hardest for the simplest shapes, and steep strokes make some very simple ones (a V is two strokes). The search is expected to give steep strokes to the common letters. It has not been run yet.</p>
+
+<div class="ex">
+ <div class="panel">
+  <div class="seg" id="fr" role="radiogroup" aria-label="Frame"></div>
+  <svg id="ed" viewBox="-44 -44 388 488" role="group" aria-label="Letter grid: click or press Enter on a stroke to switch it on or off"></svg>
+  <div class="small mut" id="edNote" style="margin-top:6px"></div>
+  <div class="btns">
+   <button id="bTurn" type="button">Turn 90°</button><button id="bMirror" type="button">Mirror</button><button id="bClear" type="button">Clear</button><button id="bUndo" type="button">Undo</button><button id="bTrans" type="button" title="Replace each curved-corner bit by a short diagonal and switch the rounding bit on">Translate curved corners</button>
+  </div>
+  <p class="small mut">Grey = stroke off. Red = on; heavier means coarser tier. Dashed blue = ghost. In the Quadrant frames each vertex where two or more strokes meet shows its corner angle; red means it rounds when the bit is on.</p>
+ </div>
+ <div>
+  <dl class="rd" id="rd"></dl>
+  <div class="pair" id="pair"></div>
+  <div class="btns" style="margin-top:0"><button id="bQ" type="button" aria-pressed="false">Rounding bit</button></div>
+  <div class="small" id="qWhy" style="margin:6px 0 0"></div>
+  <h3>Presets</h3>
+  <div class="small mut">Shapes (steep ones need a steep frame. <i>r</i> and <i>y</i> follow Tejameskri v2, another person's script; their narrow corners are allowed, so they are valid here)</div>
+  <div class="presets" id="ps"></div>
+  <div class="small mut">Onsets of the current set (_pn2), translated to the chosen frame. ≠ marks letters whose drawing changes</div>
+  <div class="presets" id="pp"></div>
+  <div class="small mut">For d, r, x, c and w the translation draws the diagonal on past the curve to the frame corner (a small spur). The old drawing, with the diagonal stopping on the curve, stays an option too</div>
+  <div id="both" class="presets" style="gap:14px"></div>
+  <div class="small mut">Both drawings are candidates, not fixed choices, and open to every onset. They count as one shape for the coarse rule, never two letters, and like other rounded letters they belong to tier 4. The old drawing cannot be drawn in the Quadrant editor.</div>
+  <div class="small mut" style="margin-top:8px">Onsets of the nb2 set (commonest first)</div>
+  <div class="presets" id="po"></div>
+  <div class="small mut">Codas (coda slot)</div>
+  <div class="presets" id="pc"></div>
+  <h3>Bitstream of this frame</h3>
+  <div class="bits" id="bits"></div>
+  <div class="small mut" id="bitsNote"></div>
+  <div id="fitted" style="margin-top:14px"></div>
+ </div>
+</div>
+</section>
+
+<section class="band" id="compare" style="padding-top:0">
+<h2>The same letter in every frame</h2>
+<p>The current letter, drawn in each frame. A frame that cannot draw part of it says so and lists what is missing.</p>
+<div class="cmp" id="cmp"></div>
+</section>
+
+<section class="band" id="browse" style="padding-top:0">
+<h2>Browse the valid letters of a frame</h2>
+<p>One drawing per shape: turned and mirrored forms are grouped (the badge shows how many). A letter is valid when it fills the box, is connected through shared grid points, keeps parallel strokes at least .3 apart and joining strokes at least 30° apart (at the letter's width of .75). The orientation rule depends on the frame: Quadrant and Quadrant + steep letters must be valid upright and turned 180° (the gallery groups only forms that are themselves valid, so a turned form never appears as valid when it is not); Full, Half and Node letters must be valid in all 8 orientations. Coarsest tier first. A background worker streams the letters, only as many as the page needs.</p>
+<div class="filters" id="gf">
+ <span>Tier</span>
+ <label><input type="checkbox" data-t="1" checked> 1</label><label><input type="checkbox" data-t="2" checked> 2</label><label><input type="checkbox" data-t="3" checked> 3</label><label><input type="checkbox" data-t="4" checked> 4</label>
+ <label>Pen strokes <select id="gp"><option value="0">any</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 or more</option></select></label>
+ <label>Corners <select id="gk"><option value="any">sharp and rounded</option><option value="sharp">sharp only</option><option value="round">rounded only</option></select></label>
+</div>
+<div class="pg" style="margin-top:10px"><button id="gPrev" type="button">Previous</button><span id="gPage" class="small"></span><button id="gNext" type="button">Next</button><span id="gStat" class="small mut" role="status"></span></div>
+<div class="gal" id="gal"></div>
+<p class="small mut">Under each letter: t = tier, p = pen strokes, × = number of turned and mirrored forms. Click a letter to load it into the editor above. The gallery follows the chosen frame, and within a tier it lists letters with fewer strokes first.</p>
+</section>
+
+<section class="band" id="size" style="padding-top:0">
+<h2>How big each space is</h2>
+<p class="small mut">Measured with this page's own geometry code, run in node. Letters fill the box, are connected through shared grid points, sharp, and counted once each, with their valid turned and mirrored forms. The orientation rule is in the second column: upright and turned 180° for the Quadrant frames, all 8 orientations for Full, Half and Node. The button recounts the sharp letters of the chosen frame here, in the browser.</p>
+<div class="tw"><table><thead><tr><th>Frame</th><th>Valid</th><th class="n">Sharp letters</th><th class="n">Tier 1</th><th class="n">Tier 2</th><th class="n">Tier 3</th><th>With rounding</th></tr></thead><tbody id="sizeT"></tbody></table></div>
+<div class="btns"><button id="bCount" type="button">Count the sharp letters of the chosen frame</button><span id="cStat" class="small mut" role="status" style="align-self:center"></span></div>
+<h3>Letters by number of straight or pen strokes</h3>
+<div class="tw"><table><thead><tr><th>Space</th><th class="n">≤ 2</th><th class="n">3</th><th class="n">4</th><th class="n">5</th></tr></thead><tbody id="penT"></tbody></table></div>
+<p class="small mut">Quadrant rows count letters of up to 8 pieces. Rounded rows count letters with at least one corner that qualifies, before the arc-clearance check. Pen strokes join collinear pieces and the two strokes of each rounded corner. An earlier hand count subtracted one pen stroke per rounded corner and got 1,150 / 9,386 / 34,546; that undercounts a closed loop, which is one pen stroke and not zero.</p>
+<h3>When the rounding bit is refused</h3>
+<div class="tw"><table><thead><tr><th>Letters (sharp, valid; upright + 180°)</th><th class="n">All</th><th class="n">No corner qualifies</th><th class="n">Bit allowed</th><th class="n">Tangent meets a stroke under 30°</th><th class="n">Arc too close to a stroke</th><th class="n">No smooth tangent</th><th class="n">Two arcs for one stroke</th></tr></thead><tbody id="rT"></tbody></table></div>
+<p class="small mut" id="rEx"></p>
+</section>
+<section class="band" id="distance">
+<h2>Distance between letters is a fitted quadratic form, not a count of differing bits (Full frame)</h2>
+<div class="cols"><div>
+<p>This section is fitted for the <b>Full frame only</b>: its 12 bits are the 8 full strokes and 4 corner bits. The other frames have no fitted distances yet; the Quadrant frame gets its values after the fit step of the search.</p>
+<p>The model reader sees a glyph as sums of blobs in orientation, curve, end and junction channels. Two features that land in the same channel near each other partly cancel, so a Hamming count of differing bits predicts confusions poorly (rank agreement .10 on held-out pairs). The fitted form does much better (.71–.80):</p>
+<p style="font-family:Literata,serif;font-size:19px">bits(a, b) = min<sub>s</sub> [ δ<sup>T</sup> G δ + c<sub>s</sub> ],&nbsp; δ = a − s(b)</p>
+<p><b>G</b> is a 12 × 12 feature-overlap matrix fitted to 13,023 confusable reader pairs. <b>s</b> runs over the 8 symmetries of the square (a turned or mirrored letter is still close; c<sub>s</sub> is what the turn costs). The unit is the least salient full stroke, so a letter's cost is its distance from the blank. That is why <i>t</i> (LTB71) costs 2.5 bits and not the 4.5 you get by adding up its features.</p>
+<p><b>Rule:</b> every pair of letters stays at least 1 coarse bit apart, so a corner or a fine step alone never separates two letters.</p>
+</div><div>
+<table class="stack"><thead><tr><th>Pair</th><th>Codewords</th><th class="n">Bits apart</th><th>Why it is fine</th></tr></thead><tbody id="pairs"></tbody></table>
+<p class="small mut">Computed live from the fitted G in this page (Full frame, nb2 letters). How much a confusion matters is weighted by co-plausibility C[a,b] = Σ<sub>ctx</sub> p(ctx) p(a|ctx) p(b|ctx): two letters that rarely compete in the same context may stand close together.</p>
+</div></div>
+</section>
+
+<section class="band" id="slots">
+<h2>Letters go into fixed slots of the syllable block</h2>
+<p>A syllable is written as one block. Each part of the syllable has its own slot, and the slots do not move. The blocks below are drawn from the current best set: the <code>_pn2</code> onset letters, the reduced codas l r m s, the new medial signs (<code>_pn3</code>) and the c4 vowel code (vowel i = dot at the right, e = tick at the right, o = dot at the left, u = tick at the left, a = no mark). Onset shapes may still change with the coming search. Outlines: <b>O</b> onset, <b>V</b> vowel-mark line above the letter, <b>M</b> medial, <b>C</b> coda, <b>n</b> the -n sign.</p>
+<h3>Every layout</h3>
+<div class="sylcards" id="sy-cards"></div>
+<p class="mut small">Slot sizes in bits per block in running text: vowel mark 2.37, onset 4.11, coda 0.84, medial 0.32, -n dot 0.50. When a block has both a medial and a coda, the coda takes the medial's column and the medial is stacked above it, pushed up into the vowel-mark line. Rarer codas (k, t, p, b and others) are written as a full letter with a zero sign, like a bare consonant. Here -y and -w are drawn as full letters with a zero sign, as in the scored layout. A mark for -y and -w is planned (DECISIONS.md, 2026-12-07: only after an explicit a), but it is not part of the set drawn here.</p>
+<h3>Build a syllable</h3>
+<div class="ex">
+<div class="panel">
+<div class="ctl"><label>Onset <select id="sy-on"></select></label><label>Medial <select id="sy-med"></select></label><label>Vowel <select id="sy-v"></select></label><label>Final <select id="sy-fin"></select></label></div>
+<div class="ctl"><label>Next syllable: onset <select id="sy-non"></select></label><label>vowel <select id="sy-nv"></select></label></div>
+<p class="lbl" id="sy-nl">The -n sign</p>
+<div class="seg" id="sy-nm" role="radiogroup" aria-labelledby="sy-nl"></div>
+<div id="sy-nwrap"><p class="lbl" id="sy-nwl">Bar slot width, as a fraction of a reduced coda</p><div class="seg" id="sy-nw" role="radiogroup" aria-labelledby="sy-nwl"></div></div>
+<p class="small" id="sy-nnote"></p>
+<div class="ctl"><label><input type="checkbox" id="sy-out"> Slot outlines</label><label><input type="checkbox" id="sy-turn"> Turned 180°</label></div>
+</div>
+<div class="panel"><div class="sylbig" id="sy-big"></div>
+<p class="small">At reading size (letter height 16 px):</p><div id="sy-small" class="sylsmall"></div>
+<p id="sy-name"></p><p class="small mut" id="sy-gap"></p></div>
+</div>
+<h3>Vowel signs</h3>
+<p>The marked vowels i, e, o and u each take one sign. The options are a dot or a tick at the left, at the right, or at both ends (double dots and double ticks, user, 2026-12-10), six in all. The c4 code is the baseline. The vowel a stays unmarked and the zero sign stays the dash. Two vowels may not share a sign.</p>
+<div class="panel"><div class="ctl" id="sy-vs"></div>
+<p class="lbl" id="sy-rl">Radius of double dots (single dots stay at .14; each radius is the same on every onset)</p><div class="seg" id="sy-rad" role="radiogroup" aria-labelledby="sy-rl"></div>
+<div id="sy-ext"></div><div class="btns"><button type="button" id="sy-vreset">Reset to c4</button></div>
+<p class="small" id="sy-vsmsg"></p></div>
+<p class="small">-n signs that stay clear of the vowel marks: choose a middle option in the -n list above. Where the marks do not fit the page says so.</p>
+<p class="small">All six signs on a wide onset (t) and a narrow onset (l). The gap is the clear space between the two marks of a double sign, in letter heights: for ticks the distance between them (parallel strokes must stand at least .3 apart), for dots the space between the two discs at the chosen radius.</p>
+<div class="tw" id="sy-six"></div>
+<p class="small">Clear gap between the two dots of a double dot, by radius (negative = the discs overlap). Radius .14 and .10 are shown for comparison only: they are too big for narrow letters, so double dots use .07, or .05 for more room:</p>
+<div class="tw" id="sy-gaps"></div>
+<p class="mut small">Widths and heights follow the scoring code (<code>saccade_info.py</code>): medial slot .35 letter widths, reduced coda .56 letter widths, normal gap between glyphs .128 letter heights. The headline signs come from <code>headline_signs.py</code>. The drawing code in <code>headline_render.py</code> uses a wider medial sign (.27 letter heights) and a larger gap; the page follows the scoring code.</p>
+</section>
+
+<section class="band" id="pipeline">
+<h2>The search proposes, the simulated reader decides</h2>
+<figure class="fig2"><svg viewBox="0 0 960 360" role="img" aria-label="Pipeline: feature_code, bit_fit, code_assign, block and coda code, render, rational reader; the reader's saccade count ranks candidates">
+<defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="2">
+<rect x="10" y="40" width="250" height="96" rx="6"/><rect x="355" y="40" width="250" height="96" rx="6"/><rect x="700" y="40" width="250" height="96" rx="6"/>
+<rect x="700" y="230" width="250" height="96" rx="6"/><rect x="355" y="230" width="250" height="96" rx="6"/><rect x="10" y="230" width="250" height="96" rx="6" stroke="var(--red)" stroke-width="3"/>
+<line x1="262" y1="88" x2="352" y2="88" marker-end="url(#ar2)"/><line x1="607" y1="88" x2="697" y2="88" marker-end="url(#ar2)"/>
+<line x1="825" y1="138" x2="825" y2="227" marker-end="url(#ar2)"/><line x1="698" y1="278" x2="608" y2="278" marker-end="url(#ar2)"/><line x1="353" y1="278" x2="263" y2="278" marker-end="url(#ar2)"/>
+<path d="M135 228 C135 180 540 180 700 120" stroke-dasharray="6 5" marker-end="url(#ar2)"/>
+</g>
+<g text-anchor="middle">
+<text x="135" y="72" font-weight="600">feature_code</text><text x="135" y="96">every valid stroke set</text><text x="135" y="116">on the frame = codeword pool</text>
+<text x="480" y="72" font-weight="600">bit_fit</text><text x="480" y="96">fit G to reader confusions</text><text x="480" y="116">→ letter bits, pair distances</text>
+<text x="825" y="72" font-weight="600">code_assign</text><text x="825" y="96">letter → codeword (Rust</text><text x="825" y="116">tabu + exact B&amp;B swaps)</text>
+<text x="825" y="262" font-weight="600">block_code · coda_code</text><text x="825" y="286">medials, codas, −n</text><text x="825" y="306">in their slots</text>
+<text x="480" y="262" font-weight="600">render</text><text x="480" y="286">interim sheets, key,</text><text x="480" y="306">Latin at equal legibility</text>
+<text x="135" y="262" font-weight="600" fill="var(--red)">rational_reader</text><text x="135" y="286">ideal observer reads passages:</text><text x="135" y="306">saccades per 100 words</text>
+<text x="307" y="78">codewords</text><text x="652" y="78">G, symmetry costs</text><text x="868" y="186" text-anchor="start">onset set</text>
+<text x="652" y="268">all glyphs</text><text x="307" y="268">text</text>
+<text x="420" y="176">ranks candidates; the search's own objective only prunes</text>
+</g></svg>
+<figcaption>code_assign minimises Σ C[a,b]·likeness(a,b) (confusions weighted by co-plausibility) + Σ freq(a)·bits(a) (packing: the commonest letters get the cheapest codewords; the script is not a prefix code, so Kraft and Huffman don't apply) + block-aware crowding, under the rules: ≥ 1 coarse bit between letters, no curved inner corners, featural onsets. The final ranking always comes from the saccade count. The search objective agrees with it only weakly (Spearman ρ −0.55), so it never decides. After this review the search runs tier by tier on the Quadrant + steep frame: tier 1 first, and a finer tier opens only when more searching in the open tiers no longer lowers the saccade count by more than seed noise. A finer letter stays only if swapping it for its best coarser alternative costs more than seed noise.</figcaption></figure>
+</section>
+
+<section class="band" id="scores">
+<h2>Where the sets stand</h2>
+<p class="mut small">Saccades per 100 words on held-out passages, model reader, criterion .95, crowding inside glyphs on (INNER_CROWD=1). Fewer is better.</p>
+<div id="sc"></div>
+<p class="small mut">_gf uses curved inner corners, which the rules now exclude (INNER_CORNERS=0, kept by decision at a cost of about 2–5 saccades). nb2 is the best set so far that follows every rule.</p>
+<h3>Latest result, measured in a different layout</h3>
+<p class="mut small">The current onsets (_pn2) with the _pn3 medials, the c4 vowel code and the −n caret (render 07). This is a newer block layout than the bars above, so do not compare the two groups bar for bar. The Quadrant frames have not been searched yet; these are the figures the new search has to beat.</p>
+<div id="sc2"></div>
+</section>
+<script id="geom">
+const GEOM=(function(){
+'use strict';
+// ---- constants (feature_params.py): ASPECT = letter width / height, GAP and MIN_ANGLE of valid()
+const ASPECT=.75, GAP=.3, MIN_ANGLE=30*Math.PI/180;
+const NK='abcdefghi';
+const NODE={a:[0,0],b:[.5,0],c:[1,0],d:[0,.5],e:[.5,.5],f:[1,.5],g:[0,1],h:[.5,1],i:[1,1]};
+const eqp=(p,q)=>p[0]===q[0]&&p[1]===q[1];
+const sgn=x=>x>0?1:x<0?-1:0;
+
+// ---- the 28 node strokes, in feature_params order (u over a..i, v after u, no node inside the stroke)
+const PIECES=[];
+for(let i=0;i<9;i++)for(let j=i+1;j<9;j++){
+  const u=NK[i],v=NK[j],[x0,y0]=NODE[u],[x1,y1]=NODE[v];
+  let skip=false;
+  for(const w of NK){ if(w===u||w===v)continue; const [wx,wy]=NODE[w];
+    if(Math.abs((x1-x0)*(wy-y0)-(y1-y0)*(wx-x0))<1e-9&&Math.min(x0,x1)-1e-9<=wx&&wx<=Math.max(x0,x1)+1e-9&&Math.min(y0,y1)-1e-9<=wy&&wy<=Math.max(y0,y1)+1e-9){skip=true;break}}
+  if(skip)continue;
+  const dx=x1-x0,dy=y1-y0;
+  const axis=dx===0?'v':dy===0?'h':Math.abs(dx)===Math.abs(dy)?(dx*dy<0?'p':'n'):'q';
+  const cls=axis==='v'||axis==='h'?'half':axis==='q'?'steep':(u==='e'||v==='e')?'cdiag':'sdiag';
+  let sm=0;for(const [x,y] of [NODE[u],NODE[v]]){if(x===0)sm|=1;if(x===1)sm|=2;if(y===0)sm|=4;if(y===1)sm|=8}
+  PIECES.push({name:`[${u}${v}]`,u,v,pts:[NODE[u],NODE[v]],axis,cls,sm,vm:(1<<i)|(1<<j)});
+}
+const NP=PIECES.length; // 28
+const IDX={};PIECES.forEach((p,i)=>IDX[p.name]=i);
+let STEEP=0,QUAD=0;PIECES.forEach((p,i)=>{if(p.cls==='steep')STEEP|=1<<i;else QUAD|=1<<i});
+const ALL=(1<<NP)-1;
+const bitsOf=m=>{const r=[];for(let i=0;m;i++,m>>>=1)if(m&1)r.push(i);return r};
+const pop=m=>{let c=0;while(m){m&=m-1;c++}return c};
+
+// ---- the 8 symmetries of the square
+const PTS=[(x,y)=>[x,y],(x,y)=>[1-y,x],(x,y)=>[1-x,1-y],(x,y)=>[y,1-x],(x,y)=>[1-x,y],(x,y)=>[y,x],(x,y)=>[x,1-y],(x,y)=>[1-y,1-x]];
+const SYM_NAMES=['identity','turn 90','turn 180','turn 270','mirror','mirror + 90','flip','mirror + 270'];
+const key2=(a,b)=>{const f=p=>Math.round(p[0]*1e4)+','+Math.round(p[1]*1e4);const s=[f(a),f(b)].sort();return s[0]+'|'+s[1]};
+const BYENDS={};PIECES.forEach((p,i)=>BYENDS[key2(...p.pts)]=i);
+const SYMP=PTS.map(fn=>PIECES.map(p=>BYENDS[key2(fn(...p.pts[0]),fn(...p.pts[1]))]));
+SYMP.forEach(p=>{if(new Set(p).size!==NP||p.some(x=>x===undefined))throw new Error('symmetry is not a permutation')});
+const SYMTAB=SYMP.map(p=>{const t=[];for(let c=0;c<4;c++){const row=new Int32Array(128);for(let v=0;v<128;v++){let r=0;for(let b=0;b<7;b++)if(v>>b&1)r|=1<<p[c*7+b];row[v]=r}t.push(row)}return t});
+const mapMask=(s,m)=>{const t=SYMTAB[s];return t[0][m&127]|t[1][m>>>7&127]|t[2][m>>>14&127]|t[3][m>>>21&127]};
+const CORNER_PT={'7':[0,0],'9':[1,0],'3':[1,1],'1':[0,1]};
+const CORNERS=['7','9','3','1'];
+const cornerMap=CORNERS.map((_,)=>null);
+const CSYM=PTS.map(fn=>CORNERS.map(c=>{const q=fn(...CORNER_PT[c]);return CORNERS.findIndex(k=>eqp(CORNER_PT[k],q))}));
+const mapCorners=(s,cb)=>{let r=0;for(let k=0;k<4;k++)if(cb>>k&1)r|=1<<CSYM[s][k];return r};
+
+// ---- Python valid() on one pair of strokes (pts in unit coords): parallel strokes >= gap apart where they overlap,
+// strokes meeting at an end meet at >= min_angle. Measured at the letter's width ASPECT.
+function pairCheck(P,Q,gap=GAP,minAngle=MIN_ANGLE){ // null when fine, else the rule that fails
+  const dir=p=>[(p[1][0]-p[0][0])*ASPECT,p[1][1]-p[0][1]];
+  const [ax,ay]=dir(P),[bx,by]=dir(Q),cross=ax*by-ay*bx,la=Math.hypot(ax,ay),lb=Math.hypot(bx,by);
+  const pa=P.map(([x,y])=>[x*ASPECT,y]),pb=Q.map(([x,y])=>[x*ASPECT,y]);
+  if(Math.abs(cross)<1e-9*la*lb){
+    const ux=ax/la,uy=ay/la;
+    const t=pb.map(q=>(q[0]-pa[0][0])*ux+(q[1]-pa[0][1])*uy).sort((x,y)=>x-y);
+    if(Math.min(la,t[1])-Math.max(0,t[0])>1e-9){
+      const d=Math.abs((pb[0][0]-pa[0][0])*uy-(pb[0][1]-pa[0][1])*ux);
+      if(d<gap-1e-9)return {kind:'gap',value:d}}
+    return null}
+  const shared=pa.filter(q=>pb.some(r=>Math.hypot(q[0]-r[0],q[1]-r[1])<1e-9));
+  if(shared.length){
+    const q=shared[0];
+    const va=pa.find(r=>Math.hypot(r[0]-q[0],r[1]-q[1])>1e-9),vb=pb.find(r=>Math.hypot(r[0]-q[0],r[1]-q[1])>1e-9);
+    const ang=Math.abs(Math.atan2((va[0]-q[0])*(vb[1]-q[1])-(va[1]-q[1])*(vb[0]-q[0]),(va[0]-q[0])*(vb[0]-q[0])+(va[1]-q[1])*(vb[1]-q[1])));
+    if(ang<minAngle-1e-9)return {kind:'angle',value:ang*180/Math.PI}}
+  return null}
+const pairOK=(P,Q,gap,minAngle)=>pairCheck(P,Q,gap,minAngle)===null;
+const pairWhy=(r,a,b)=>r.kind==='gap'?`${a} and ${b} are parallel and only ${r.value.toFixed(2)} apart (limit ${GAP})`:`${a} and ${b} meet at ${r.value.toFixed(0)}° (limit 30°)`;
+// compat[i] = strokes that may stand with i in a letter valid in the given orientations. The Quadrant frames use upright and
+// turned 180 degrees (the two ways lines are written); Full, Half and Node keep feature_params.py (all 8 orientations).
+const ORI_QUAD=[0,2],ORI_ALL=[0,1,2,3,4,5,6,7];
+const compFor=ori=>{const c=new Array(NP).fill(0);
+  for(let i=0;i<NP;i++)for(let j=0;j<NP;j++){if(i===j)continue;
+    let ok=true;for(const s of ori){if(!ok)break;ok=pairOK(PIECES[SYMP[s][i]].pts,PIECES[SYMP[s][j]].pts)}
+    if(ok)c[i]|=1<<j}
+  return c};
+const COMP=compFor(ORI_QUAD),COMP8=compFor(ORI_ALL);
+const isClique=m=>{for(const i of bitsOf(m))if((m&~COMP[i]&~(1<<i))!==0)return false;return true};
+// valid in one orientation only (identity), as feature_params.valid() without corner bits
+function validIdentity(m){const l=bitsOf(m);for(let a=0;a<l.length;a++)for(let b=a+1;b<l.length;b++)if(!pairOK(PIECES[l[a]].pts,PIECES[l[b]].pts))return false;return true}
+function explainSharp(m){ // first failing pair and orientation (upright or turned 180), or null
+  for(const sIdx of ORI_QUAD){const l=bitsOf(mapMask(sIdx,m));
+    for(let a=0;a<l.length;a++)for(let b=a+1;b<l.length;b++){const r=pairCheck(PIECES[l[a]].pts,PIECES[l[b]].pts);
+      if(r)return pairWhy(r,PIECES[l[a]].name,PIECES[l[b]].name)+(sIdx?` (when the letter is ${SYM_NAMES[sIdx]})`:'')}}
+  return null}
+const failingOrientations=m=>{const r=[];for(const s of ORI_QUAD)if(!validIdentity(mapMask(s,m)))r.push(SYM_NAMES[s]);return r};
+
+// ---- box fill, connectivity
+const fills=m=>{let s=0;for(const i of bitsOf(m))s|=PIECES[i].sm;return s===15};
+function connectedGrid(m){ // through shared grid points
+  if(!m)return false;const l=bitsOf(m);let vm=PIECES[l[0]].vm,seen=1<<l[0],ch=true;
+  while(ch){ch=false;for(const i of l)if(!(seen>>i&1)&&(PIECES[i].vm&vm)){seen|=1<<i;vm|=PIECES[i].vm;ch=true}}
+  return seen===m}
+// segment-segment distance (unit coords), as feature_params.connected (strokes touching within .03)
+function segDist(a,b,c,d){
+  const ps=(p,q,r)=>{const L2=(r[0]-q[0])**2+(r[1]-q[1])**2;const t=L2===0?0:Math.max(0,Math.min(1,((p[0]-q[0])*(r[0]-q[0])+(p[1]-q[1])*(r[1]-q[1]))/L2));return Math.hypot(p[0]-q[0]-t*(r[0]-q[0]),p[1]-q[1]-t*(r[1]-q[1]))};
+  const o=(p,q,r)=>{const v=(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return Math.abs(v)<1e-12?0:v>0?1:-1};
+  if(o(a,b,c)*o(a,b,d)<0&&o(c,d,a)*o(c,d,b)<0)return 0;
+  return Math.min(ps(a,c,d),ps(b,c,d),ps(c,a,b),ps(d,a,b))}
+function connectedGeom(segs,eps=.03){ // segs: [[p,q],...]
+  if(!segs.length)return false;const seen=new Set([0]),st=[0];
+  while(st.length){const u=st.pop();for(let w=0;w<segs.length;w++)if(!seen.has(w)&&segDist(...segs[u],...segs[w])<eps){seen.add(w);st.push(w)}}
+  return seen.size===segs.length}
+
+// ---- vertex analysis: outer corners
+const diagCls=i=>PIECES[i].cls!=='half';
+function vertexAnalysis(m){
+  const per={};
+  for(const i of bitsOf(m)){const p=PIECES[i];
+    for(const [v,w] of [[p.u,p.v],[p.v,p.u]]){
+      const d=[NODE[w][0]-NODE[v][0],NODE[w][1]-NODE[v][1]];
+      (per[v]=per[v]||[]).push({i,d,ang:Math.atan2(d[1],d[0])*180/Math.PI})}}
+  const out=[];
+  for(const v of Object.keys(per).sort()){
+    const L=per[v].sort((a,b)=>a.ang-b.ang),n=L.length;
+    if(n<2){continue}
+    let gi=0,G=-1;
+    for(let k=0;k<n;k++){const g=k<n-1?L[k+1].ang-L[k].ang:L[0].ang+360-L[k].ang;if(g>G+1e-9){G=g;gi=k}}
+    const wedge=360-G,A=L[gi].i,B=L[(gi+1)%n].i;
+    const rec={v,n,wedge,bound:[A,B],strokes:L.map(x=>x.i),qual:false,reason:''};
+    const fc='acgi'.includes(v);
+    if(wedge>=180-1e-9){rec.kind='through';rec.reason=n===2?'straight join':n===3?'T-junction':'crossing'}
+    else{rec.kind='corner';
+      const both=diagCls(A)&&diagCls(B),w=Math.round(wedge*10)/10;
+      if(wedge<90-1e-9)rec.reason=`acute, ${w}°`;
+      else if(fc)rec.reason=`frame corner point, never rounded (${w}°)`;
+      else if(Math.abs(wedge-90)<1e-9){if(both)rec.qual=true;else rec.reason=`90°, ${diagCls(A)||diagCls(B)?'a side is not diagonal':'stem and bar'}`}
+      else rec.qual=true;
+      if(rec.qual)rec.reason=`rounds (${w}°)`}
+    out.push(rec)}
+  return out}
+
+// ---- rounding: each non-axis stroke at a rounded corner becomes a quarter ellipse through its two end points with an
+// axis-parallel tangent at the corner that is smooth with the other bounding stroke
+const LEAVE=(v,w,ax)=>ax==='H'?[sgn(NODE[w][0]-NODE[v][0]),0]:[0,sgn(NODE[w][1]-NODE[v][1])];
+const neg=u=>[-u[0],-u[1]],eqv=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+function solveRounding(m){
+  const va=vertexAnalysis(m),qual=va.filter(r=>r.qual);
+  const res={va,qual,ok:false,kind:'',reason:'',arcs:{},detail:null};
+  if(!qual.length){res.kind='none';res.reason='no corner qualifies: '+(va.filter(r=>r.kind==='corner'||r.kind==='through').length?'see the marked vertices':'no vertex joins two strokes');return res}
+  const req={};
+  for(const r of qual){
+    const [A,B]=r.bound,v=r.v;
+    const far=i=>PIECES[i].u===v?PIECES[i].v:PIECES[i].u;
+    const ia=diagCls(A),ib=diagCls(B);
+    const opts=i=>['H','V'].map(ax=>({ax,u:LEAVE(v,far(i),ax)}));
+    const dirOf=i=>[NODE[far(i)][0]-NODE[v][0],NODE[far(i)][1]-NODE[v][1]].map(sgn);
+    let pick=null;
+    if(ia&&ib){for(const oa of opts(A))for(const ob of opts(B))if(eqv(oa.u,neg(ob.u)))pick=[oa.ax,ob.ax]}
+    else{const X=ia?A:B,P=ia?B:A,p=dirOf(P);const o=opts(X).find(o=>eqv(o.u,neg(p)));if(o)pick=ia?[o.ax,null]:[null,o.ax]}
+    if(!pick){res.kind='smooth';res.reason=`no axis-parallel tangent at ${v} joins ${PIECES[A].name} and ${PIECES[B].name} smoothly`;res.detail=[A,B,v];return res}
+    [[A,pick[0]],[B,pick[1]]].forEach(([i,ax])=>{if(ax)(req[i]=req[i]||[]).push({v,ax})})}
+  for(const i of Object.keys(req)){const L=req[i];
+    if(L.length>1&&L[0].ax===L[1].ax){res.kind='conflict';res.reason=`${PIECES[i].name} is asked for two different arcs (${L[0].v} and ${L[1].v}, both ${L[0].ax} tangent)`;res.detail=[+i];return res}
+    res.arcs[i]=L[0]}
+  res.ok=true;return res}
+function arcGeom(i,r){ // r={v,ax}: tangent axis at vertex v
+  const p=PIECES[i],v=r.v,w=p.u===v?p.v:p.u,[vx,vy]=NODE[v],[wx,wy]=NODE[w];
+  const cx=r.ax==='H'?vx:wx,cy=r.ax==='H'?wy:vy,rx=Math.abs(wx-vx),ry=Math.abs(wy-vy);
+  const th=(x,y)=>Math.atan2((y-cy)/ry,(x-cx)/rx);
+  const t0=th(vx,vy),t1=th(wx,wy);let dt=t1-t0;dt=((dt+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
+  return {cx,cy,rx,ry,t0,dt,from:[vx,vy],to:[wx,wy]}}
+const arcPoint=(a,k,n)=>[a.cx+a.rx*Math.cos(a.t0+a.dt*k/n),a.cy+a.ry*Math.sin(a.t0+a.dt*k/n)];
+const arcPoly=(a,n=8)=>Array.from({length:n+1},(_,k)=>arcPoint(a,k,n));
+// tangent leaving each end of a piece (unit coords)
+function endTangents(i,solved){
+  const p=PIECES[i],r=solved&&solved.arcs[i];const out={};
+  for(const [v,w] of [[p.u,p.v],[p.v,p.u]]){
+    if(r){const ax=r.v===v?r.ax:(r.ax==='H'?'V':'H');out[v]=LEAVE(v,w,ax)}
+    else{const d=[NODE[w][0]-NODE[v][0],NODE[w][1]-NODE[v][1]];const l=Math.hypot(...d);out[v]=[d[0]/l,d[1]/l]}}
+  return out}
+const minDistPoly=(A,B)=>{let d=1e9;for(let i=0;i<A.length-1;i++)for(let j=0;j<B.length-1;j++)d=Math.min(d,segDist(A[i],A[i+1],B[j],B[j+1]));return d};
+const toAsp=P=>P.map(([x,y])=>[x*ASPECT,y]);
+// rounding is allowed for this letter when the corners solve, tangents stay >= MIN_ANGLE and arcs keep GAP
+function checkRounding(m,solved){
+  const tans={};for(const i of bitsOf(m))tans[i]=endTangents(i,solved);
+  const arcIdx=Object.keys(solved.arcs).map(Number);
+  const byV={};for(const i of bitsOf(m))for(const v of [PIECES[i].u,PIECES[i].v])(byV[v]=byV[v]||[]).push(i);
+  for(const v of Object.keys(byV)){const L=byV[v];
+    for(let a=0;a<L.length;a++)for(let b=a+1;b<L.length;b++){
+      if(!arcIdx.includes(L[a])&&!arcIdx.includes(L[b]))continue;
+      const ta=tans[L[a]][v],tb=tans[L[b]][v];
+      const ax=ta[0]*ASPECT,ay=ta[1],bx=tb[0]*ASPECT,by=tb[1];
+      const ang=Math.abs(Math.atan2(ax*by-ay*bx,ax*bx+ay*by));
+      if(ang<MIN_ANGLE-1e-9)return {ok:false,kind:'angle',reason:`at ${v}, ${PIECES[L[a]].name} and ${PIECES[L[b]].name} meet at ${(ang*180/Math.PI).toFixed(0)}° after rounding (limit 30°)`,detail:[L[a],L[b],v]}}}
+  const poly=i=>solved.arcs[i]?arcPoly(arcGeom(i,solved.arcs[i]),24):[PIECES[i].pts[0],PIECES[i].pts[1]];
+  const list=bitsOf(m);
+  for(const i of arcIdx)for(const j of list){
+    if(j===i||(PIECES[i].vm&PIECES[j].vm))continue;
+    if(arcIdx.includes(j)&&j<i)continue;
+    const d1=minDistPoly(toAsp(poly(i)),toAsp(poly(j)));
+    if(d1<1e-6)continue;
+    const d0=minDistPoly(toAsp(PIECES[i].pts),toAsp(PIECES[j].pts));
+    if(d1<Math.min(GAP,d0<1e-6?GAP:d0)-1e-9)return {ok:false,kind:'gap',reason:`after rounding ${PIECES[i].name} comes within ${d1.toFixed(2)} of ${PIECES[j].name} (limit ${GAP})`,detail:[i,j]}}
+  return {ok:true}}
+// the whole rounding verdict of a sharp, valid letter
+function roundingVerdict(m){
+  const v=roundingVerdict1(m);if(!v.ok)return v;
+  for(const o of ORI_QUAD){if(!o)continue;const w=roundingVerdict1(mapMask(o,m));if(!w.ok)return {ok:false,kind:w.kind,reason:w.reason+` (when the letter is ${SYM_NAMES[o]})`,solved:v.solved,detail:w.detail}}
+  return v}
+function roundingVerdict1(m){
+  const s=solveRounding(m);
+  if(!s.ok)return {ok:false,kind:s.kind,reason:s.reason,solved:s,detail:s.detail};
+  const c=checkRounding(m,s);
+  return c.ok?{ok:true,solved:s}:{ok:false,kind:c.kind,reason:c.reason,solved:s,detail:c.detail}}
+// "qualifies" only: the plan's table counts rounded letters before the arc-clearance check
+const hasCorner=m=>vertexAnalysis(m).some(r=>r.qual);
+
+// ---- pen strokes: collinear pieces at a vertex join; a rounded corner joins its two bounding strokes
+function penStrokes(m,solved){ // solved: null (sharp) | true (Quadrant rounding on) | [[i,j],...] pairs joined by curved corners
+  const l=bitsOf(m),par=new Map(l.map(i=>[i,i]));
+  const find=x=>{while(par.get(x)!==x){par.set(x,par.get(par.get(x)));x=par.get(x)}return x};
+  const uni=(a,b)=>par.set(find(a),find(b));
+  const va=vertexAnalysis(m);
+  for(const r of va){
+    if(r.kind==='through'){ // collinear opposite pair
+      const L=r.strokes;
+      for(let a=0;a<L.length;a++)for(let b=a+1;b<L.length;b++){
+        const da=(PIECES[L[a]].u===r.v?[1,1]:[1,1]);
+        const dv=i=>{const p=PIECES[i],w=p.u===r.v?p.v:p.u;return [NODE[w][0]-NODE[r.v][0],NODE[w][1]-NODE[r.v][1]]};
+        const x=dv(L[a]),y=dv(L[b]);
+        if(Math.abs(x[0]*y[1]-x[1]*y[0])<1e-9&&x[0]*y[0]+x[1]*y[1]<0)uni(L[a],L[b])}}
+    if(solved===true&&r.qual)uni(r.bound[0],r.bound[1])}
+  if(Array.isArray(solved))for(const [a,b] of solved)if(par.has(a)&&par.has(b))uni(a,b);
+  return new Set(l.map(find)).size}
+// the same, collinear joins only, for a letter in frames without rounding on
+function penStrokesSharp(m){return penStrokes(m,null)}
+
+// ---- tiers: 1 full strokes (steep strokes are full strokes), 2 half strokes, 3 short diagonals, 4 rounding
+const LINES=[['[ad]','[dg]'],['[be]','[eh]'],['[cf]','[fi]'],['[ab]','[bc]'],['[de]','[ef]'],['[gh]','[hi]'],['[ae]','[ei]'],['[ce]','[eg]']].map(a=>a.map(n=>IDX[n]));
+const LINE_MASK=LINES.map(l=>l.reduce((s,i)=>s|1<<i,0));
+const NAMES_OF=m=>bitsOf(m).map(i=>PIECES[i].name).join('');
+function tierOf(m,round){
+  if(round)return {tier:4,why:'the rounding bit'};
+  for(const i of bitsOf(m))if(PIECES[i].cls==='sdiag')return {tier:3,why:`short diagonal ${PIECES[i].name}`};
+  let covered=0;for(const lm of LINE_MASK)if((m&lm)===lm)covered|=lm;
+  for(const i of bitsOf(m&~covered&~STEEP))return {tier:2,why:`half stroke ${PIECES[i].name} without its other half`};
+  return {tier:1,why:m&STEEP?'full strokes and steep strokes':'full strokes only'}}
+
+// ---- frames. A cell is one switch of a frame: a set of node strokes, or a corner bit. Python names follow feature_params.
+const FULLDEF=[['L',0,0,0,1],['C',.5,0,.5,1],['R',1,0,1,1],['T',0,0,1,0],['M',0,.5,1,.5],['B',0,1,1,1],['P',0,1,1,0],['N',0,0,1,1]];
+const pieceByEnds=(a,b)=>BYENDS[key2(a,b)];
+function lerp(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]}
+function makeFrame(id){
+  const cells=[];
+  if(id==='full'){for(const [nm,x0,y0,x1,y1] of FULLDEF){const a=[x0,y0],b=[x1,y1],mid=lerp(a,b,.5);
+    cells.push({name:nm,pts:[a,b],mask:(1<<pieceByEnds(a,mid))|(1<<pieceByEnds(mid,b))})}}
+  else if(id==='half'){for(const [nm,x0,y0,x1,y1] of FULLDEF){const a=[x0,y0],b=[x1,y1],mid=lerp(a,b,.5);
+    cells.push({name:nm+"'",pts:[a,mid],mask:1<<pieceByEnds(a,mid)});cells.push({name:nm+',',pts:[mid,b],mask:1<<pieceByEnds(mid,b)})}}
+  else{PIECES.forEach((p,i)=>{if(id==='quad'&&p.cls==='steep')return;cells.push({name:p.name,pts:p.pts,mask:1<<i})})}
+  for(const c of cells){const [p,q]=c.pts;c.axis=p[0]===q[0]?'v':p[1]===q[1]?'h':Math.abs(q[0]-p[0])===Math.abs(q[1]-p[1])?((q[0]-p[0])*(q[1]-p[1])<0?'p':'n'):'q';
+    c.pos=c.axis==='v'?p[0]:c.axis==='h'?p[1]:null}
+  const cornerOf={};
+  if(id!=='quad'&&id!=='quads'){for(const k of CORNERS){const pt=CORNER_PT[k];
+    const sides=cells.filter(c=>(c.axis==='v'||c.axis==='h')&&(c.pos===0||c.pos===1)&&c.pts.some(q=>eqp(q,pt)));
+    cornerOf[k]={pt,sides:sides.map(s=>s.name)}}}
+  const feat={};cells.forEach(c=>feat[c.name]=c);
+  return {id,cells,feat,cornerOf,names:cells.map(c=>c.name)}}
+const FRAMES={full:makeFrame('full'),half:makeFrame('half'),quad:makeFrame('quad'),quads:makeFrame('quads'),node:makeFrame('node')};
+// ---- Python-faithful valid() / realize() / connected() for frames with corner bits (names = strokes + corner digits)
+function validFrame(F,names,out){
+  const bad=t=>{if(out)out.why=t;return false};
+  const fs=new Set(names),strokes=names.filter(n=>!F.cornerOf[n]);
+  for(const c of names){
+    if(!F.cornerOf[c])continue;
+    const {pt:p,sides}=F.cornerOf[c];
+    if(!sides.every(s=>fs.has(s)))return bad(`corner ${c} needs both of its sides`);
+    const sx=p[0]===0?1:-1,sy=p[1]===0?1:-1;
+    for(const f of strokes){
+      if(sides.includes(f))continue;
+      const [a,b]=F.feat[f].pts;
+      if((eqp(p,a)||eqp(p,b))&&(F.feat[f].axis==='p'||F.feat[f].axis==='n'))continue;
+      for(let k=1;k<20;k++){const x=a[0]+(b[0]-a[0])*k/20,y=a[1]+(b[1]-a[1])*k/20,u=(x-p[0])*sx,v=(y-p[1])*sy;
+        if(1e-9<u&&u<.5-1e-9&&1e-9<v&&v<.5-1e-9)return bad(`${f} runs through the arc of corner ${c}`)}}}
+  for(let i=0;i<strokes.length;i++)for(let j=i+1;j<strokes.length;j++)
+    {const r=pairCheck(F.feat[strokes[i]].pts,F.feat[strokes[j]].pts);if(r)return bad(pairWhy(r,strokes[i],strokes[j]))}
+  return true}
+function realizeFrame(F,names,n=8,out){
+  const sn=names.filter(c=>!F.cornerOf[c]);let lines=sn.map(f=>F.feat[f].pts.map(p=>p.slice())),tags=sn.slice();
+  for(const c of names){
+    if(!F.cornerOf[c])continue;
+    const p=F.cornerOf[c].pt,dx=p[0]===0?1:-1,dy=p[1]===0?1:-1,r=.5,ctr=[p[0]+dx*r,p[1]+dy*r],nw=[],ntg=[];
+    for(let li=0;li<lines.length;li++){const l=lines[li],tg=tags[li],a=l[0],b=l[l.length-1];
+      if(l.length===2&&!eqp(a,b)&&(eqp(p,a)||eqp(p,b))){
+        const q=eqp(a,p)?b:a,horiz=Math.abs(a[1]-b[1])<1e-9,vert=Math.abs(a[0]-b[0])<1e-9;
+        if(horiz||vert){const e=horiz?[p[0]+dx*r,p[1]]:[p[0],p[1]+dy*r];
+          if(Math.hypot(e[0]-q[0],e[1]-q[1])>1e-6){nw.push(eqp(a,p)?[e,q]:[q,e]);ntg.push(tg)}continue}
+        const mm=[p[0]+dx*r*(1-1/Math.SQRT2),p[1]+dy*r*(1-1/Math.SQRT2)];
+        nw.push(eqp(a,p)?[mm,q]:[q,mm]);ntg.push(tg);continue}
+      nw.push(l);ntg.push(tg)}
+    const t0=Math.atan2(-dy,0),t1=Math.atan2(0,-dx);let dt=t1-t0;dt=((dt+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
+    nw.push(Array.from({length:n+1},(_,k)=>[ctr[0]+r*Math.cos(t0+dt*k/n),ctr[1]+r*Math.sin(t0+dt*k/n)]));
+    ntg.push('arc'+c);tags=ntg;lines=nw}
+  if(out)out.tags=tags;
+  return lines}
+function connectedFrame(F,names){const segs=names.filter(c=>!F.cornerOf[c]).map(f=>F.feat[f].pts);return connectedGeom(segs)}
+// symmetry on frame names (cells matched by endpoints; corner digits by their point)
+const CELLSYM={};
+for(const id of ['full','half','node']){const F=FRAMES[id];CELLSYM[id]=PTS.map(fn=>{const m={};
+  for(const c of F.cells){const t=key2(fn(...c.pts[0]),fn(...c.pts[1]));m[c.name]=F.cells.find(d=>key2(...d.pts)===t).name}
+  for(const k of CORNERS){m[k]=CORNERS[CSYM[PTS.indexOf(fn)][CORNERS.indexOf(k)]]}return m})}
+
+// per-piece shapes of a Quadrant letter: [{i,poly}] (arcs sampled n times)
+function quadShapes(m,round,n=24){
+  const v=round?roundingVerdict(m):null,s=v&&v.ok?v.solved:null;
+  return bitsOf(m).map(i=>({i,arc:!!(s&&s.arcs[i]),poly:s&&s.arcs[i]?arcPoly(arcGeom(i,s.arcs[i]),n):PIECES[i].pts.map(p=>p.slice())}))}
+const cornerPairs=(cb)=>CORNERS.flatMap((k,j)=>cb>>j&1?[CORNER_TR[k][0].match(/\[..\]/g).map(n=>IDX[n])]:[]);
+// ---- quad realization: polylines (unit frame) of pieces with optional rounding
+function realizeQuad(m,round,n=8){
+  const s=round?roundingVerdict(m).solved:null,out=[];
+  for(const i of bitsOf(m)){
+    if(s&&s.ok&&s.arcs[i])out.push(arcPoly(arcGeom(i,s.arcs[i]),n));
+    else out.push(PIECES[i].pts.map(p=>p.slice()))}
+  return out}
+
+
+// ---- translating a Full-frame code (feature_params names, e.g. 'LTB71~') to the Quadrant frames: a curved corner becomes
+// the short diagonal between its two edge midpoints (its two corner-end halves are dropped) and the rounding bit goes on
+const FULLCODE={L:'[ad][dg]',C:'[be][eh]',R:'[cf][fi]',T:'[ab][bc]',M:'[de][ef]',B:'[gh][hi]',P:'[ce][eg]',N:'[ae][ei]'};
+const CORNER_TR={'7':['[ab][ad]','[bd]'],'9':['[bc][cf]','[bf]'],'3':['[fi][hi]','[fh]'],'1':['[dg][gh]','[dh]']};
+const nameMask=s=>(s.match(/\[[a-i]{2}\]/g)||[]).reduce((m,n)=>m|1<<IDX[n],0);
+function translateFull(code){
+  let m=0,round=false;const corners=[];
+  for(const ch of code){if(FULLCODE[ch])m|=nameMask(FULLCODE[ch]);else if(CORNER_TR[ch])corners.push(ch)}
+  for(const k of corners){m&=~nameMask(CORNER_TR[k][0]);m|=nameMask(CORNER_TR[k][1]);round=true}
+  return {mask:m,round,narrow:code.endsWith('~')}}
+
+// ---- enumeration (cliques of pieces, valid in all 8 orientations)
+function enumerate(univ,cb,maxP=99,comp=COMP){
+  const rec=(m,cand,cnt)=>{
+    if(m)cb(m,cnt);
+    if(cnt>=maxP)return;
+    let c=cand;
+    while(c){const low=c&-c,k=31-Math.clz32(low);c^=low;
+      rec(m|low,c&comp[k],cnt+1)}};
+  rec(0,univ&ALL,0)}
+
+// ---- gallery stream: every valid letter of a frame, once per shape (turned and mirrored forms grouped), pass by pass
+// from the coarsest tier. Iterative generator: yields {tick} now and then and {item} for each letter.
+const CELLCOMP={},CELLSYMIDX={};
+function cellInfo(id){
+  if(CELLCOMP[id])return;
+  const F=FRAMES[id],cs=F.cells,by={};cs.forEach((c,i)=>by[key2(...c.pts)]=i);
+  const img=PTS.map(fn=>cs.map(c=>by[key2(fn(...c.pts[0]),fn(...c.pts[1]))]));
+  CELLSYMIDX[id]=img;
+  const ori=id==='quad'||id==='quads'?ORI_QUAD:ORI_ALL;
+  CELLCOMP[id]=cs.map((c,i)=>{let m=0;for(let j=0;j<cs.length;j++){if(i===j)continue;let ok=true;
+    for(const s of ori){if(!ok)break;ok=pairOK(cs[img[s][i]].pts,cs[img[s][j]].pts)}if(ok)m|=1<<j}return m})}
+function* cliqueSets(univ,comp,cellMask,exact){ // yields [cellset, piece mask]; exact: only sets of that many cells
+  const st=[[0,univ,0,0]];
+  while(st.length){const f=st[st.length-1];let cand=f[1];
+    if(!cand){st.pop();continue}
+    const low=cand&-cand,k=31-Math.clz32(low);f[1]=cand^low;
+    const cs=f[0]|low,pm=f[2]|cellMask[k],d=f[3]+1;
+    if(!exact||d===exact)yield [cs,pm];
+    if(!exact||d<exact)st.push([cs,(cand^low)&comp[k],pm,d])}}
+function canonical(pm,cb,q,validImg){ // is the letter the smallest of its valid forms? and how many valid forms it has
+  const seen=new Set();let min=true;
+  for(let s=0;s<8;s++){const a=mapMask(s,pm),b=mapCorners(s,cb);
+    if(s&&validImg&&!validImg(a))continue;
+    if(a<pm||(a===pm&&b<cb))min=false;seen.add(a+':'+b)}
+  return {min,orbit:seen.size}}
+function* galleryGen(id,filt){
+  cellInfo(id);const F=FRAMES[id],cs=F.cells,comp=CELLCOMP[id],cm=cs.map(c=>c.mask);
+  const quadLike=id==='quad'||id==='quads';
+  const vimg=quadLike?(a=>isClique(a)):null,vimgR=quadLike?(a=>isClique(a)&&roundingVerdict(a).ok):null;
+  const sd=cs.reduce((m,c,i)=>(c.mask&~(1<<31))&&PIECES.some((p,k)=>c.mask>>k&1&&p.cls==='sdiag')?m|1<<i:m,0);
+  const all=(1<<cs.length)-1;let ticks=0;
+  const want=t=>!filt.tiers||filt.tiers.includes(t);
+  const penOK=p=>!filt.pens||(filt.pens>=5?p>=5:p===filt.pens);
+  for(let t=1;t<=4;t++){
+    if(!want(t))continue;
+    if(t<4&&filt.kind==='round')continue;
+    if(t===4&&filt.kind==='sharp')continue;
+    const univ=t<=2?all&~sd:all;
+    for(let k=1;k<=cs.length;k++){
+    let any=false;
+    for(const [set,pm] of cliqueSets(univ,comp,cm,k)){
+      any=true;
+      if(++ticks%4000===0)yield {tick:ticks};
+      if(!fills(pm)||!connectedGrid(pm))continue;
+      const ti=tierOf(pm,false);
+      if(t<4){
+        if(ti.tier!==t)continue;
+        const c=canonical(pm,0,false,vimg);if(!c.min)continue;
+        const pens=penStrokes(pm,null);if(!penOK(pens))continue;
+        yield {item:{mask:pm,cb:0,q:false,tier:t,why:ti.why,pens,orbit:c.orbit}}}
+      else if(quadLike){
+        if(!hasCorner(pm))continue;
+        const c=canonical(pm,0,true,vimgR);if(!c.min)continue;
+        const pens=penStrokes(pm,true);if(!penOK(pens))continue;
+        const v=roundingVerdict(pm);if(!v.ok)continue;
+        yield {item:{mask:pm,cb:0,q:true,tier:4,why:'the rounding bit',pens,orbit:c.orbit}}}
+      else{
+        const names=cs.filter((c,i)=>set>>i&1).map(c=>c.name);
+        const avail=CORNERS.filter(k=>F.cornerOf[k].sides.every(n=>names.includes(n)));
+        for(let sub=1;sub<1<<avail.length;sub++){
+          const ks=avail.filter((k,j)=>sub>>j&1),cb=ks.reduce((m,k)=>m|1<<CORNERS.indexOf(k),0);
+          const c=canonical(pm,cb,false);if(!c.min)continue;
+          const pens=penStrokes(pm,cornerPairs(cb));if(!penOK(pens))continue;
+          const nm=names.concat(ks);
+          if(!validFrame(F,nm))continue;
+          let ok=true;for(let s=1;s<8&&ok;s++)ok=validFrame(F,nm.map(n=>CELLSYM[id][s][n]));
+          if(!ok)continue;
+          yield {item:{mask:pm,cb,q:false,tier:4,why:'a curved corner bit',pens,orbit:c.orbit}}}}}
+    if(!any)break}}}
+
+return {COMP8,ORI_QUAD,galleryGen,CELLCOMP,cellInfo,cliqueSets,canonical,PIECES,NP,IDX,STEEP,QUAD,ALL,bitsOf,pop,PTS,SYM_NAMES,SYMP,mapMask,mapCorners,CORNERS,CORNER_PT,COMP,isClique,validIdentity,failingOrientations,
+  fills,connectedGrid,connectedGeom,vertexAnalysis,solveRounding,roundingVerdict,hasCorner,arcGeom,arcPoint,arcPoly,penStrokes,tierOf,LINES,LINE_MASK,NODE,
+  translateFull,nameMask,FULLCODE,CORNER_TR,FRAMES,validFrame,realizeFrame,connectedFrame,CELLSYM,realizeQuad,quadShapes,cornerPairs,explainSharp,pairCheck,enumerate,pairOK,ASPECT,GAP,MIN_ANGLE,NAMES_OF,segDist,key2,eqp}
+})();
+
+</script>
+<script id="wk" type="text/plain">
+// background worker: streams gallery letters and counts letters. GEOM is defined above this text.
+let cur=null;
+onmessage=e=>{const m=e.data;
+  if(m.type==='start'){cur={id:m.id,gen:GEOM.galleryGen(m.frame,m.filt),want:m.n,running:false,scanned:0,done:false};run(cur)}
+  else if(m.type==='more'&&cur&&cur.id===m.id){cur.want+=m.n;if(!cur.running&&!cur.done)run(cur)}
+  else if(m.type==='count'){count(m)}};
+async function run(c){
+  c.running=true;let t0=Date.now(),batch=[];
+  const flush=()=>{postMessage({type:'items',id:c.id,items:batch,scanned:c.scanned,done:c.done});batch=[]};
+  while(cur===c&&c.want>0){
+    const r=c.gen.next();
+    if(r.done){c.done=true;break}
+    if(r.value.tick){c.scanned=r.value.tick}
+    else{batch.push(r.value.item);c.want--}
+    if(Date.now()-t0>120){flush();await new Promise(r=>setTimeout(r,0));t0=Date.now()}}
+  if(cur===c){flush()}
+  c.running=false}
+async function count(m){
+  const G=GEOM;G.cellInfo(m.frame);const cs=G.FRAMES[m.frame].cells,cm=cs.map(c=>c.mask);
+  const by=[0,0,0,0];let n=0,k=0,t0=Date.now();
+  for(const [set,pm] of G.cliqueSets((1<<cs.length)-1,G.CELLCOMP[m.frame],cm)){
+    if(++k%20000===0&&Date.now()-t0>150){postMessage({type:'count',id:m.id,n});await new Promise(r=>setTimeout(r,0));t0=Date.now()}
+    if(!G.fills(pm)||!G.connectedGrid(pm))continue;
+    n++;by[G.tierOf(pm,false).tier]++}
+  postMessage({type:'count',id:m.id,done:true,n,by})}
+
+</script>
+<script>
+{
+const G=GEOM,PN=G.PIECES,FR=G.FRAMES;
+const D={"F":["L","C","R","T","M","B","P","N","7","9","3","1"],"G":[[1.1525, 0.3936, -0.1312, -0.0359, 0.1906, 0.1119, 0.3843, 0.3164, -0.217, 0.1162, 0.0491, -0.2501], [0.3936, 1.0843, 0.4364, 0.1627, 0.2142, 0.1885, 0.3786, 0.3415, -0.0425, -0.0196, -0.0209, -0.0613], [-0.1312, 0.4364, 1.265, -0.084, 0.2587, -0.1487, 0.3625, 0.3698, 0.1166, -0.2433, -0.1733, 0.0703], [-0.0359, 0.1627, -0.084, 1.0, 0.2561, -0.3505, 0.2352, 0.0899, -0.1658, -0.1461, -0.006, 0.0126], [0.1906, 0.2142, 0.2587, 0.2561, 1.0264, 0.2815, 0.386, 0.3924, 0.0427, 0.0312, 0.094, -0.0071], [0.1119, 0.1885, -0.1487, -0.3505, 0.2815, 1.0592, 0.1661, 0.2462, 0.0018, 0.1027, -0.0992, -0.2252], [0.3843, 0.3786, 0.3625, 0.2352, 0.386, 0.1661, 1.3202, -0.028, -0.0803, 0.2129, 0.1857, 0.1978], [0.3164, 0.3415, 0.3698, 0.0899, 0.3924, 0.2462, -0.028, 1.2127, 0.0846, -0.045, 0.2318, -0.0186], [-0.217, -0.0425, 0.1166, -0.1658, 0.0427, 0.0018, -0.0803, 0.0846, 0.6233, 0.054, -0.0741, 0.1562], [0.1162, -0.0196, -0.2433, -0.1461, 0.0312, 0.1027, 0.2129, -0.045, 0.054, 0.6373, 0.1389, 0.1515], [0.0491, -0.0209, -0.1733, -0.006, 0.094, -0.0992, 0.1857, 0.2318, -0.0741, 0.1389, 0.6421, 0.118], [-0.2501, -0.0613, 0.0703, 0.0126, -0.0071, -0.2252, 0.1978, -0.0186, 0.1562, 0.1515, 0.118, 0.6334]],"sc":[0.0,0.229,0.135,0.26,0.441,1.194,0.454,1.195],"perm":[[0,1,2,3,4,5,6,7,8,9,10,11],[3,4,5,2,1,0,7,6,9,10,11,8],[2,1,0,5,4,3,6,7,10,11,8,9],[5,4,3,0,1,2,7,6,11,8,9,10],[2,1,0,3,4,5,7,6,9,8,11,10],[3,4,5,0,1,2,6,7,8,11,10,9],[0,1,2,5,4,3,7,6,11,10,9,8],[5,4,3,2,1,0,6,7,10,9,8,11]],
+"onsets":{"∅":"LRTM7","t":"LTB71","s":"RB","m":"MN","d":"LTN7","k":"LBN1","l":"LRTB7931","n":"LTMB","f":"LRN","b":"CTBN","h":"LTMP","p":"LCTBP71","r":"LRTMB79","y":"RTMP","g":"RTMBN93","j":"CRTMN9","x":"CMB","c":"CTPN","w":"LRTBN73","v":"LCTBPN","z":"CB"},
+"codas":{"l":"LRT","r":"LRB","m":"MPN","s":"RBPN"},
+"pn2":{"∅": "LRTM7~", "t": "LTB71", "s": "RB", "m": "CP", "d": "LTN7", "k": "LBN1", "l": "LRTB7931~", "n": "LTMB~", "f": "LRN", "b": "RMP", "h": "LCBP", "p": "CTBPN", "r": "LCTBP71", "y": "CRBP", "g": "LRTMP", "j": "LRTMB79~", "x": "RTMBN93", "c": "LTMPN7", "w": "LRTBN73", "v": "LCTMBP", "z": "RT~"}};
+const F12=D.F,N=F12.length,GM=D.G;
+const ON=Object.entries(D.onsets),CO=Object.entries(D.codas),PP=Object.entries(D.pn2);
+const parse=c=>new Set([...c].filter(ch=>F12.includes(ch)));
+const vec=s=>F12.map(f=>s.has(f)?1:0);
+const quadf=v=>{let t=0;for(let i=0;i<N;i++)if(v[i])for(let j=0;j<N;j++)t+=v[i]*GM[i][j]*v[j];return t};
+function dist(a,b){const va=vec(a),vb=vec(b);let best=1e9;
+ D.perm.forEach((p,s)=>{const bs=new Array(N).fill(0);vb.forEach((x,i)=>{bs[p[i]]=x});const d=va.map((x,i)=>x-bs[i]);best=Math.min(best,quadf(d)+D.sc[s])});return best}
+
+const FRAME_LIST=[['full','Full'],['half','Half'],['quad','Quadrant'],['quads','Quadrant + steep'],['node','Node']];
+const isQuad=f=>f==='quad'||f==='quads';
+const W=225,H=300,CN=G.CORNERS;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+let frame='quads',st={mask:0,cb:0,q:false};const hist=[];
+const cellName=c=>c.name.startsWith('[')?c.name.slice(1,3):c.name;
+const bitCount=m=>{let c=0;for(;m;m&=m-1)c++;return c};
+
+// ---------- drawing
+function pieceW(i,mask){const p=PN[i];if(p.cls==='sdiag')return 5.5;if(p.cls==='steep')return 9.5;
+  const k=G.LINES.findIndex(l=>l.includes(i));return(mask&G.LINE_MASK[k])===G.LINE_MASK[k]?9.5:7.5}
+const mskOf=(fr,mask)=>FR[fr].cells.filter(c=>(mask&c.mask)===c.mask);
+function drawShapes(fr,mask,cb,round){ // letter drawn in frame fr: [{poly,w}]
+  if(!mask)return [];
+  if(isQuad(fr))return G.quadShapes(mask,round,24).map(s=>({poly:s.poly,w:pieceW(s.i,mask)}));
+  const F=FR[fr],cells=mskOf(fr,mask),names=cells.map(c=>c.name).concat(CN.filter((k,j)=>cb>>j&1));
+  const out={};const lines=G.realizeFrame(F,names,24,out);
+  return lines.map((poly,k)=>{const t=out.tags[k];const c=F.feat[t];
+    return {poly,w:!c?5.5:fr==='full'?9.5:pieceW(Math.log2(c.mask&-c.mask),mask)}})}
+const pathOf=(poly,sx,sy)=>poly.map(([x,y],k)=>(k?'L':'M')+(x*sx).toFixed(1)+' '+(y*sy).toFixed(1)).join('');
+// ---------- view of the state in a frame
+function view(fr,s){
+  const F=FR[fr],corner=!isQuad(fr);
+  const on=F.cells.map(c=>(s.mask&c.mask)===c.mask);
+  let drawn=0;F.cells.forEach((c,i)=>{if(on[i])drawn|=c.mask});
+  const ghostMask=s.mask&~drawn;
+  return {F,corner,on,drawn,ghostMask,cb:corner?s.cb:0,ghostCb:corner?0:s.cb,ghostQ:corner&&s.q}}
+function ghostList(fr,s){
+  const V=view(fr,s),out=[];
+  G.bitsOf(V.ghostMask).forEach(i=>out.push(`${PN[i].name} (${PN[i].cls==='steep'?'steep stroke':PN[i].cls==='sdiag'?'short diagonal':'half stroke'})`));
+  CN.forEach((k,j)=>{if(V.ghostCb>>j&1)out.push(`curved corner ${k} (a Full, Half or Node bit)`)});
+  if(V.ghostQ)out.push('the rounding bit (a Quadrant bit)');
+  return out}
+function analyze(fr,s){
+  const V=view(fr,s),F=V.F,r={V,fr};
+  r.nStrokes=V.on.filter(Boolean).length;
+  r.fills=G.fills(V.drawn);r.conn=V.drawn?G.connectedGrid(V.drawn):false;
+  if(V.corner){
+    const names=F.cells.filter((c,i)=>V.on[i]).map(c=>c.name).concat(CN.filter((k,j)=>V.cb>>j&1));
+    const o={};let ok=V.drawn?G.validFrame(F,names,o):true;
+    if(ok)for(let q=1;q<8&&ok;q++){ok=G.validFrame(F,names.map(n=>G.CELLSYM[fr][q][n]),o);if(!ok)o.why+=` (when the letter is ${G.SYM_NAMES[q]})`}
+    r.valid=ok;r.why=o.why;
+    r.pens=V.drawn?G.penStrokes(V.drawn,G.cornerPairs(V.cb)):0;
+    const ti=G.tierOf(V.drawn,V.cb!==0);r.tier=ti.tier;r.tierWhy=V.cb?'a curved corner bit':ti.why;
+    r.shapes=drawShapes(fr,V.drawn,V.cb,false);r.round={allowed:V.cb!==0,effective:V.cb!==0};
+  }else{
+    r.valid=!V.drawn||G.isClique(V.drawn);r.why=r.valid?'':G.explainSharp(V.drawn);
+    r.verdict=V.drawn&&r.valid?G.roundingVerdict(V.drawn):null;
+    const allowed=!!(r.verdict&&r.verdict.ok);r.qEff=s.q&&allowed;
+    r.pens=V.drawn?G.penStrokes(V.drawn,r.qEff?true:null):0;
+    const ti=G.tierOf(V.drawn,r.qEff);r.tier=ti.tier;r.tierWhy=ti.why;
+    r.shapes=drawShapes(fr,V.drawn,0,r.qEff);r.round={allowed,effective:r.qEff};
+    r.corners=V.drawn?G.vertexAnalysis(V.drawn):[]}
+  return r}
+function ghostShapes(fr,s){
+  const V=view(fr,s),out=[];
+  G.bitsOf(V.ghostMask).forEach(i=>out.push(PN[i].pts));
+  CN.forEach((k,j)=>{if(V.ghostCb>>j&1)out.push(cornerArc(k))});
+  return out}
+function cornerArc(k){const F=FR.full,o={};const l=G.realizeFrame(F,[k,...F.cornerOf[k].sides],24,o);return l[o.tags.findIndex(t=>t.startsWith('arc'))]}
+function svgLetter(shapes,ghosts,w,h,sw,opts={}){
+  const k=sw/100*h/ (opts.ref||1);
+  let s=`<svg viewBox="-6 -6 ${w+12} ${h+12}" width="${opts.px||w}" ${opts.label?`role="img" aria-label="${esc(opts.label)}"`:'aria-hidden="true"'}>`;
+  (ghosts||[]).forEach(p=>s+=`<path d="${pathOf(p,w,h)}" fill="none" stroke="var(--blue)" stroke-width="${Math.max(1,sw*.55)}" stroke-dasharray="${sw*.4} ${sw*1.2}" stroke-linecap="round" opacity=".9"/>`);
+  shapes.forEach(sh=>s+=`<path d="${pathOf(sh.poly,w,h)}" fill="none" stroke="${opts.col||'currentColor'}" stroke-width="${(sw*(opts.scaleW?sh.w/9.5:1)).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+  return s+'</svg>'}
+
+// ---------- editor
+function renderEditor(a){
+  const fr=frame,V=a.V,F=V.F;let s='';
+  F.cells.forEach(c=>{s+=`<path class="off" d="${pathOf(c.pts,W,H)}"/>`});
+  if(V.corner)CN.forEach(k=>{s+=`<path class="off" d="${pathOf(cornerArc(k),W,H)}"/>`});
+  ghostShapes(fr,st).forEach(p=>s+=`<path class="ghost" d="${pathOf(p,W,H)}"/>`);
+  a.shapes.forEach(sh=>s+=`<path class="on" stroke-width="${sh.w}" d="${pathOf(sh.poly,W,H)}"/>`);
+  F.cells.forEach((c,i)=>{s+=`<path class="hit" data-cell="${i}" tabindex="0" role="button" aria-pressed="${V.on[i]}" aria-label="stroke ${esc(cellName(c))} ${V.on[i]?'on':'off'}" d="${pathOf(c.pts,W,H)}"/>`});
+  if(V.corner)CN.forEach((k,j)=>{const arc=cornerArc(k);s+=`<path class="hit" data-corner="${k}" tabindex="0" role="button" aria-pressed="${!!(V.cb>>j&1)}" aria-label="curved corner ${k} ${V.cb>>j&1?'on':'off'}" d="${pathOf(arc,W,H)}"/>`;
+    const pt=G.CORNER_PT[k];s+=`<text x="${pt[0]*W+(pt[0]?26:-26)}" y="${pt[1]*H+(pt[1]?30:-20)}" text-anchor="middle" class="${V.cb>>j&1?'lbl-on':''}">${k}</text>`});
+  Object.entries(G.NODE).forEach(([n,[x,y]])=>{s+=`<text class="node" x="${x*W+(x===0?-13:x===1?13:0)}" y="${y*H+(y===0?-9:y===1?19:-9)+(x===.5&&y===.5?-2:0)}" text-anchor="middle">${n}</text>`});
+  if(!V.corner&&a.corners)a.corners.forEach(c=>{const [x,y]=G.NODE[c.v];
+    if(c.kind==='corner'){const dx=x===0?1:x===1?-1:0,dy=y===0?1:y===1?-1:0;
+      s+=`<text class="${c.qual?'vq':''}" x="${x*W+dx*21+(dx===0?(x*W<W/2?0:0):0)}" y="${y*H+dy*20+(dy===0?4:0)+(c.v==='e'?-24:0)}" text-anchor="middle" font-size="11">${Math.round(c.wedge)}°</text>`}});
+  $('ed').innerHTML=s;
+  $('edNote').textContent=isQuad(fr)?'':'Corner bits curve the corner of two sides: each is a quarter arc of radius .5, and four of them make the circle.'}
+
+function tierBadge(t){return `<span class="tier">tier ${t}</span>`}
+function renderReadout(a){
+  const V=a.V,fr=frame,gh=ghostList(fr,st);
+  const rows=[];
+  rows.push(['Strokes',`${a.nStrokes} of ${V.F.cells.length}${V.corner&&V.cb?` + ${bitCount(V.cb)} curved corner bit${bitCount(V.cb)>1?'s':''}`:''}`]);
+  rows.push(['Pen strokes',V.drawn?a.pens:'0']);
+  rows.push(['Connected',!V.drawn?'—':a.conn?'<span class="good">yes, through shared grid points</span>':'<span class="bad">no: some strokes share no grid point</span>']);
+  rows.push(['Fills the box',!V.drawn?'—':a.fills?'<span class="good">yes</span>':'<span class="bad">no: a side of the box is not reached</span>']);
+  rows.push(['Rules',!V.drawn?'—':a.valid?`<span class="good">${isQuad(fr)?'valid upright and turned 180°':'valid in all 8 orientations'}</span>`:`<span class="bad">breaks a rule: ${esc(a.why)}</span>`]);
+  rows.push(['Tier',V.drawn||V.cb?`${tierBadge(a.tier)} ${esc(a.tierWhy)}`:'—']);
+  if(gh.length)rows.push(['Ghosts',`<span style="color:var(--blue)">${gh.length} can't be drawn in this frame:</span> ${gh.map(esc).join('; ')}`]);
+  if(!V.corner&&a.corners&&a.corners.length){
+    rows.push(['Corners',a.corners.map(c=>`<b>${c.v}</b> ${esc(c.reason)}${c.kind==='through'?'':c.qual?'':' (stays sharp)'}`).join('<br>')])}
+  $('rd').innerHTML=rows.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('');
+  // rounding switch
+  const qb=$('bQ');
+  if(isQuad(fr)){
+    qb.hidden=false;const al=a.round.allowed;
+    qb.disabled=!al&&!st.q;
+    qb.setAttribute('aria-pressed',a.qEff);qb.textContent=a.qEff?'Rounding bit: on':'Rounding bit: off';
+    qb.style.borderColor=a.qEff?'var(--red)':'';qb.style.color=a.qEff?'var(--red)':'';
+    let why='';
+    if(!V.drawn)why='Draw a letter first.';
+    else if(!a.valid)why='The rounding bit needs a valid sharp letter.';
+    else if(a.verdict.ok)why=a.qEff?'Every outer corner that qualifies is rounded (marked red on the grid).':'Allowed for this letter. Corners marked red would round.';
+    else why=`Not allowed for this letter: ${esc(a.verdict.reason)}.`+(a.verdict.kind==='none'?' Corners: '+(a.corners.filter(c=>c.kind==='corner'||c.kind==='through').map(c=>`${c.v} ${esc(c.reason)}`).join('; ')||'no vertex joins two strokes')+'.':'');
+    if(st.q&&!a.round.allowed&&V.drawn)why='<b>The bit is set but off for this letter.</b> '+why;
+    $('qWhy').innerHTML=why;
+  }else{qb.hidden=true;$('qWhy').innerHTML=V.cb?'':(st.q?'<span style="color:var(--blue)">The rounding bit of this letter is a ghost here: this frame has curved-corner bits instead.</span>':'')}
+  // sharp and rounded side by side
+  const letterShapes=(round,cb)=>drawShapes(fr,V.drawn,cb,round);
+  let left,right,rl,ll;
+  if(isQuad(fr)){left=letterShapes(false,0);ll='sharp';rl=a.round.allowed?letterShapes(true,0):null}
+  else{left=V.drawn?drawShapes(fr,V.drawn,0,false):[];ll='sharp';rl=V.cb?a.shapes:null}
+  const gs=ghostShapes(fr,st);
+  const fig=(shapes,label,note)=>`<figure>${shapes?svgLetter(shapes,gs,75,100,8,{px:75,label:label,scaleW:true}):'<div style="width:75px;height:100px;display:grid;place-items:center;font-size:12px">'+note+'</div>'}${shapes?svgLetter(shapes,[],75,100,8,{px:22,scaleW:true}):'<div style="height:22px"></div>'}<figcaption style="margin:2px 0 0">${label}</figcaption></figure>`;
+  $('pair').innerHTML=fig(V.drawn?left:null,ll,'empty')+fig(rl,'rounded',isQuad(fr)?'not allowed':'no corner bit')+`<div class="small mut" style="max-width:20ch">Real width (.75 of the height), then at reading size.</div>`}
+function renderBits(a){
+  const V=a.V,F=V.F;let h='';
+  F.cells.forEach((c,i)=>{h+=`<button class="bit${V.on[i]?' on':''}" data-cell="${i}" aria-pressed="${V.on[i]}"><b>${V.on[i]?1:0}</b>${esc(cellName(c))}${frame==='full'?`<br><span style="font-size:11px">${GM[i][i].toFixed(2)}</span>`:''}</button>`});
+  if(V.corner)CN.forEach((k,j)=>{h+=`<button class="bit${V.cb>>j&1?' on':''}" data-corner="${k}" aria-pressed="${!!(V.cb>>j&1)}"><b>${V.cb>>j&1?1:0}</b>${k}${frame==='full'?`<br><span style="font-size:11px">${GM[8+j][8+j].toFixed(2)}</span>`:''}</button>`});
+  else h+=`<button class="bit${a.qEff?' on':''}" data-q="1" aria-pressed="${a.qEff}"><b>${a.qEff?1:0}</b>@</button>`;
+  $('bits').innerHTML=h;
+  $('bitsNote').textContent=frame==='full'?'The number under each cell is that feature\'s own weight in fitted bits. Cells are in feature order. @ is the rounding bit.':isQuad(frame)?'One cell per stroke, then the rounding bit @. A cell shows the two end points of its stroke.':'One cell per stroke, then the four curved-corner bits (numpad: 7 top left, 9 top right, 3 bottom right, 1 bottom left).'}
+function renderFitted(a){
+  const el=$('fitted');
+  if(frame!=='full'){el.innerHTML=`<div class="small mut"><b>Not fitted yet.</b> Fitted bit cost and nearest letters exist only for the Full frame. The ${isQuad(frame)?'Quadrant':'this'} frame gets its values after the fit step of the search.</div>`;return}
+  const V=a.V,cur=new Set(V.F.cells.filter((c,i)=>V.on[i]).map(c=>c.name).concat(CN.filter((k,j)=>V.cb>>j&1)));
+  const v=vec(cur),cost=quadf(v),naive=F12.reduce((t,f,i)=>t+(cur.has(f)?GM[i][i]:0),0);
+  const code=F12.filter(f=>cur.has(f)).join('');
+  const near=ON.map(([l,c])=>[l,c,dist(cur,parse(c))]).sort((x,y)=>x[2]-y[2]).slice(0,5);
+  const same=ON.find(([l,c])=>dist(cur,parse(c))<1e-9&&[...parse(c)].sort().join('')===[...cur].sort().join(''));
+  el.innerHTML=`<div class="glyphs" style="display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap"><div><div class="big">${cost.toFixed(2)}</div><div class="small mut">fitted bits (distance from blank)</div></div><div><b>${naive.toFixed(2)}</b> <span class="small mut">if the features' own bits were just added up</span></div></div>
+  <div class="small mut" style="margin-top:8px">Codeword <b style="color:var(--ink)">${code||'(blank)'}</b>${same?` = onset <b style="color:var(--red)">${same[0]}</b>`:''}. Nearest nb2 onsets (bits apart, best symmetry):</div>
+  <table><tbody>${near.map(([l,c,d])=>`<tr><td>${l}</td><td><code>${c}</code></td><td class="n" style="color:${d<1-1e-9&&d>1e-9?'var(--red)':'inherit'}">${d.toFixed(2)}</td></tr>`).join('')}</tbody></table>`+
+  (near.some(n=>n[2]>1e-9&&n[2]<1)?`<div class="small" style="color:var(--red)">Below 1 bit from a letter: this codeword breaks the coarse-bit rule next to that letter.</div>`:'')+
+  (V.ghostMask?`<div class="small mut">Ghost strokes are ignored here.</div>`:'')}
+function renderCompare(){
+  $('cmp').innerHTML=FRAME_LIST.map(([id,label])=>{
+    const a=analyze(id,st),gh=ghostList(id,st);
+    const gs=ghostShapes(id,st),body=a.shapes.length||gs.length?svgLetter(a.shapes,gs,75,100,8,{px:75,scaleW:true,label:label+' drawing'}):'<div style="height:100px"></div>';
+    return `<div><b>${label}</b>${id===frame?' (editing)':''}${body}<div>${!a.V.drawn&&!a.V.cb?'nothing to draw':gh.length?`<span style="color:var(--blue)">can't be drawn: ${gh.length} missing</span><br><span class="small mut">${gh.slice(0,6).map(esc).join('; ')}${gh.length>6?'; …':''}</span>`:a.valid?'drawn':`<span class="bad">drawn, breaks a rule</span><br><span class="small mut">${esc(a.why)}</span>`}</div></div>`}).join('')}
+function renderAll(){
+  const a=analyze(frame,st);
+  document.querySelectorAll('#fr button').forEach(b=>b.setAttribute('aria-checked',b.dataset.f===frame));
+  renderEditor(a);renderReadout(a);renderBits(a);renderFitted(a);renderCompare();
+  $('bUndo').disabled=!hist.length;$('bTrans').disabled=!st.cb;
+  markPresets()}
+// ---------- editing
+const snap=()=>({...st});
+function mutate(fn){hist.push(snap());if(hist.length>100)hist.shift();fn();renderAll()}
+const cornerOn=(F,k)=>F.cornerOf[k].sides.every(n=>(st.mask&F.feat[n].mask)===F.feat[n].mask);
+function toggleCell(i){
+  const F=FR[frame],c=F.cells[i];
+  mutate(()=>{
+    if((st.mask&c.mask)===c.mask){st.mask&=~c.mask;if(!isQuad(frame))CN.forEach((k,j)=>{if(st.cb>>j&1&&!cornerOn(F,k))st.cb&=~(1<<j)})}
+    else st.mask|=c.mask})}
+function toggleCorner(k){
+  const F=FR[frame],j=CN.indexOf(k);
+  mutate(()=>{if(st.cb>>j&1)st.cb&=~(1<<j);else{st.cb|=1<<j;F.cornerOf[k].sides.forEach(n=>st.mask|=F.feat[n].mask)}})}
+$('ed').addEventListener('click',e=>{const t=e.target.closest('[data-cell],[data-corner]');if(!t)return;t.dataset.cell!==undefined?toggleCell(+t.dataset.cell):toggleCorner(t.dataset.corner)});
+$('ed').addEventListener('keydown',e=>{const t=e.target.closest('[data-cell],[data-corner]');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();t.dataset.cell!==undefined?toggleCell(+t.dataset.cell):toggleCorner(t.dataset.corner);
+  const sel=t.dataset.cell!==undefined?`[data-cell="${t.dataset.cell}"]`:`[data-corner="${t.dataset.corner}"]`;const n=document.querySelector('#ed '+sel+'.hit');if(n)n.focus()}});
+$('bits').addEventListener('click',e=>{const t=e.target.closest('[data-cell],[data-corner],[data-q]');if(!t)return;
+  if(t.dataset.q){toggleQ();return}t.dataset.cell!==undefined?toggleCell(+t.dataset.cell):toggleCorner(t.dataset.corner)});
+function toggleQ(){mutate(()=>{st.q=!st.q})}
+$('bQ').addEventListener('click',toggleQ);
+$('bTurn').addEventListener('click',()=>mutate(()=>{st.mask=G.mapMask(1,st.mask);st.cb=G.mapCorners(1,st.cb)}));
+$('bMirror').addEventListener('click',()=>mutate(()=>{st.mask=G.mapMask(4,st.mask);st.cb=G.mapCorners(4,st.cb)}));
+$('bClear').addEventListener('click',()=>mutate(()=>{st={mask:0,cb:0,q:false}}));
+$('bUndo').addEventListener('click',()=>{if(hist.length){st=hist.pop();renderAll()}});
+$('bTrans').addEventListener('click',()=>mutate(()=>{CN.forEach((k,j)=>{if(st.cb>>j&1){st.mask&=~G.nameMask(G.CORNER_TR[k][0]);st.mask|=G.nameMask(G.CORNER_TR[k][1])}});st.cb=0;st.q=true}));
+$('fr').innerHTML=FRAME_LIST.map(([id,l])=>`<button type="button" role="radio" aria-checked="false" data-f="${id}">${l}</button>`).join('');
+$('fr').addEventListener('click',e=>{const b=e.target.closest('button');if(b){frame=b.dataset.f;renderAll();galStart()}});
+// ---------- presets
+const SHAPES=[
+ ['diamond','[bd][bf][fh][dh]',false],['circle','[bd][bf][fh][dh]',true],['D','[ab][bf][fh][gh][ad][dg]',true],['P','[ad][dg][ab][bf][ef][de]',true],
+ ['R','[ad][dg][ab][bf][ef][de][ei]',true],['S','[bc][bd][de][ef][fh][gh]',true],['chevron','[af][fg]',false],['rounded square','[ab][bc][cf][fi][hi][gh][dg][ad]',true],
+ ['V','[ah][ch]',false],['triangle','[ab][bc][ah][ch]',false],['K','[ad][dg][cd][di]',false],['r (v2)','[ab][bc][cd][di]',false],['y (v2)','[cd][cf][de][ef][fi]',false]];
+$('ps').innerHTML=SHAPES.map(([n,m,q],i)=>`<button type="button" data-sh="${i}" title="${m}${q?' + rounding bit':''}">${n}</button>`).join('');
+const code2={};
+function loadCode(code){const t=G.translateFull(code);
+  if(isQuad(frame))return {mask:t.mask,cb:0,q:t.round};
+  const names=[...code.replace('~','')];let mask=0,cb=0;
+  for(const ch of names){if(G.FULLCODE[ch])mask|=G.nameMask(G.FULLCODE[ch]);else if(CN.includes(ch))cb|=1<<CN.indexOf(ch)}
+  return {mask,cb,q:false}}
+const pb=(arr,id,cls)=>$(id).innerHTML=arr.map(([l,c])=>`<button type="button" data-c="${c}" title="${c}" class="${changed(c)?'chg':''}">${l}</button>`).join('');
+// which translated letters draw differently from the Full-frame letter
+function dense(P){return P.flatMap(l=>{const o=[];for(let i=0;i<l.length-1;i++)for(let k=0;k<=40;k++)o.push([l[i][0]+(l[i+1][0]-l[i][0])*k/40,l[i][1]+(l[i+1][1]-l[i][1])*k/40]);return o})}
+const hd=(A,B)=>{let m=0;for(const p of A){let d=1e9;for(const q of B){const x=Math.hypot(p[0]-q[0],p[1]-q[1]);if(x<d)d=x;if(d<m)break}if(d>m)m=d}return m};
+const CH={};
+function changed(code){if(code in CH)return CH[code];
+  const t=G.translateFull(code),old=G.realizeFrame(FR.full,[...code.replace('~','')],24);
+  const v=t.round?G.roundingVerdict(t.mask):null,nw=G.realizeQuad(t.mask,!!(v&&v.ok),24);
+  const A=dense(old),B=dense(nw);return CH[code]=Math.max(hd(A,B),hd(B,A))>.03}
+pb(PP,'pp');
+{const both=PP.map(([l,c])=>[l,c]).filter(([l,c])=>changed(c));
+ const svgOf=(polys)=>svgLetter(polys.map(p=>({poly:p,w:9.5})),[],75,100,8,{px:60,scaleW:true});
+ $('both').innerHTML=both.map(([l,c])=>{const t=G.translateFull(c),old=G.realizeFrame(FR.full,[...c.replace('~','')],24),v=G.roundingVerdict(t.mask);
+   return `<figure style="text-align:center;margin:0"><div style="display:flex;gap:6px">${svgOf(old)}${svgOf(G.realizeQuad(t.mask,v.ok,24))}</div><figcaption style="margin:0"><b>${l}</b> old | new</figcaption></figure>`}).join('')}
+pb(ON,'po');pb(CO,'pc');
+document.addEventListener('click',e=>{
+  const sh=e.target.closest('[data-sh]');if(sh){const [n,m,q]=SHAPES[+sh.dataset.sh];mutate(()=>{st={mask:G.nameMask(m),cb:0,q}});return}
+  const b=e.target.closest('.presets button[data-c]');if(b)mutate(()=>{st=loadCode(b.dataset.c)});
+  const gi=e.target.closest('[data-gi]');if(gi){const it=gal.items[+gi.dataset.gi];mutate(()=>{st={mask:it.mask,cb:it.cb,q:it.q}});location.hash='frame'}});
+function markPresets(){
+  document.querySelectorAll('.presets button[data-c]').forEach(b=>{const t=loadCode(b.dataset.c);b.classList.toggle('cur',t.mask===st.mask&&t.cb===st.cb&&t.q===st.q)});
+  document.querySelectorAll('.presets button[data-sh]').forEach(b=>{const [n,m,q]=SHAPES[+b.dataset.sh];b.classList.toggle('cur',G.nameMask(m)===st.mask&&st.cb===0&&st.q===q)})}
+// ---------- gallery (background worker)
+const PAGE=24;let worker=null;
+const gal={id:0,items:[],page:0,done:false,scanned:0};
+try{worker=new Worker(URL.createObjectURL(new Blob([$('geom').textContent+'\n'+$('wk').textContent],{type:'text/javascript'})))}catch(err){worker=null}
+function galFilt(){const t=[...document.querySelectorAll('#gf [data-t]')].filter(c=>c.checked).map(c=>+c.dataset.t);return {tiers:t,pens:+$('gp').value,kind:$('gk').value}}
+function galStart(){
+  gal.id++;gal.items=[];gal.page=0;gal.done=false;gal.scanned=0;
+  if(!worker){renderGal();return}
+  worker.postMessage({type:'start',id:gal.id,frame,filt:galFilt(),n:PAGE});renderGal()}
+if(worker)worker.onmessage=e=>{const m=e.data;
+  if(m.type==='items'){if(m.id!==gal.id)return;gal.items.push(...m.items);gal.scanned=m.scanned;gal.done=m.done;renderGal()}
+  else if(m.type==='count'){const el=$('cStat');
+    if(m.done){el.textContent=`${m.n.toLocaleString('en')} sharp letters in ${FRAME_LIST.find(f=>f[0]===countFrame)[1]}: tier 1 ${m.by[1].toLocaleString('en')}, tier 2 ${m.by[2].toLocaleString('en')}, tier 3 ${m.by[3].toLocaleString('en')}`;$('bCount').disabled=false}
+    else el.textContent=`counting… ${m.n.toLocaleString('en')} so far`}};
+document.querySelectorAll('#gf input,#gf select').forEach(el=>el.addEventListener('change',galStart));
+$('gNext').addEventListener('click',()=>{gal.page++;if(gal.items.length<(gal.page+1)*PAGE&&!gal.done&&worker)worker.postMessage({type:'more',id:gal.id,n:PAGE});renderGal()});
+$('gPrev').addEventListener('click',()=>{if(gal.page>0){gal.page--;renderGal()}});
+function renderGal(){
+  const first=gal.page*PAGE,list=gal.items.slice(first,first+PAGE);
+  $('gal').innerHTML=list.map((it,k)=>{const sh=isQuad(frame)?G.quadShapes(it.mask,it.q,16).map(x=>({poly:x.poly,w:pieceW(x.i,it.mask)})):drawShapes(frame,it.mask,it.cb,false);
+    return `<button class="gi" type="button" data-gi="${first+k}" title="tier ${it.tier} (${esc(it.why)}); ${it.pens} pen stroke${it.pens>1?'s':''}; ${it.orbit} turned and mirrored forms">${svgLetter(sh,[],45,60,5,{px:45,scaleW:true})}<span>t${it.tier} · ${it.pens}p${it.orbit>1?` · ×${it.orbit}`:''}</span></button>`}).join('')||`<span class="small mut" style="grid-column:1/-1">${!worker?'No background worker in this browser: the gallery needs one.':gal.done?'No letter matches the filters.':'Searching…'}</span>`;
+  const have=gal.items.length,tot=Math.max(1,Math.ceil(have/PAGE));
+  $('gPage').textContent=`Page ${gal.page+1}${gal.done?` of ${tot}`:''}`;
+  $('gPrev').disabled=gal.page===0;
+  $('gNext').disabled=gal.done?(gal.page+1)*PAGE>=have:false;
+  $('gStat').textContent=gal.done?`${have.toLocaleString('en')} shapes in all.`:`${have.toLocaleString('en')} found so far${gal.scanned?`, ${gal.scanned.toLocaleString('en')} stroke sets checked`:''}. Searching…`}
+let countFrame='quads';
+$('bCount').addEventListener('click',()=>{if(!worker)return;countFrame=frame;$('bCount').disabled=true;$('cStat').textContent='counting…';worker.postMessage({type:'count',id:1,frame})});
+// ---------- static tables (measured offline with this page's geometry, node)
+const fmt=n=>n.toLocaleString('en');
+$('sizeT').innerHTML=[
+ ['Full','all 8 orientations',241,241,0,0,'+ '+fmt(496)+' letters with corner bits (tier 4)'],
+ ['Half','all 8 orientations',44955,241,44714,0,'+ '+fmt(78896)+' letters with corner bits (tier 4)'],
+ ['Quadrant','upright + 180°',929536,241,44714,884581,fmt(153673)+' letters can take the rounding bit (tier 4)'],
+ ['Quadrant + steep','upright + 180°',3211776,3739,490080,2717957,fmt(582423)+' letters can take the rounding bit (tier 4)'],
+ ['Node','all 8 orientations',1481247,712,111594,1368941,'+ '+fmt(731082)+' letters with corner bits (tier 4)']
+].map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td class="n">${fmt(r[2])}</td><td class="n">${fmt(r[3])}</td><td class="n">${fmt(r[4])}</td><td class="n">${fmt(r[5])}</td><td>${r[6]}</td></tr>`).join('');
+$('penT').innerHTML=[
+ ['Quadrant, sharp (up to 8 pieces; upright + 180°)',44,638,5185,24780],
+ ['Quadrant, rounded (a corner qualifies)',1093,9375,34606,53284],
+ ['Quadrant + steep, sharp (straight strokes; upright + 180°)',84,1168,10239,58173],
+ ['Node, sharp (straight strokes; all 8 orientations)',84,994,7837,40092]
+].map(r=>`<tr><td>${r[0]}</td>${r.slice(1).map(x=>`<td class="n">${fmt(x)}</td>`).join('')}</tr>`).join('');
+$('rT').innerHTML=[
+ ['Quadrant (20 strokes)',929536,205167,153673,559776,10920,0,0],
+ ['Quadrant + steep (28 strokes)',3211776,685095,582423,1732162,212096,0,0]
+].map(r=>`<tr><td>${r[0]}</td>${r.slice(1).map(x=>`<td class="n">${fmt(x)}</td>`).join('')}</tr>`).join('');
+$('rEx').innerHTML='Both rows use upright + 180°, and the checks after rounding use the same two orientations. Of the letters that have a qualifying corner, the tangent rule refuses 77% (Quadrant) and 69% (Quadrant + steep). Example, tangent: <code>[ab][ad][ae][bc][bd][be][bf][ce][cf][de][dg]</code>: at c, [ce] and [cf] meet at 0° after rounding, because the arc leaves c along the stem. This stays blocked where an arc would merge into a stem or bar. Example, clearance: <code>[ab][ad][ae][bc][bd][be][bf][ce][cf][de][dg][di][ef][eh][fg][hi]</code>: after rounding, [fg] comes within .06 of [hi] (limit .3). No letter needs an impossible rounding: over all 3,676,671 valid stroke sets of the 28 strokes (any shape, filling the box or not), each of the 2,830,192 sets with a qualifying corner has an axis-parallel tangent that joins the corner smoothly, and no stroke is ever asked for two different arcs. Pen strokes join collinear pieces and the two strokes of each rounded corner.';
+
+// ---------- distance section and scores
+const PR=[['t / d',D.onsets.t,D.onsets.d,'different letters, well apart'],['s / z',D.onsets.s,D.onsets.z,'a "never" pair: no word relies on s vs z'],['x / z',D.onsets.x,D.onsets.z,'just above the 1-bit floor; x and z rarely compete in context'],['m / n',D.onsets.m,D.onsets.n,'common letters, kept far apart'],['coda l / r',D.codas.l,D.codas.r,'the coda slot only has to separate four codas']];
+$('pairs').innerHTML=PR.map(([n,a,b,w])=>`<tr><td>${n}</td><td><code>${a} · ${b}</code></td><td class="n">${dist(parse(a),parse(b)).toFixed(2)}</td><td>${w}</td></tr>`).join('');
+const bars=(arr,max,id)=>$(id).innerHTML=arr.map(([n,v,c])=>`<div class="row"><span>${n}</span><div class="bar${c?' '+c:''}" style="width:${(v/max*100).toFixed(1)}%"></div><span style="text-align:right">${v}</span></div>`).join('');
+bars([['Latin',86.8],['v5',73.5],['_gc',68.6],['nb2 (all rules)',68.2,'hl'],['_gf (inner corners)',64.8]],90,'sc');
+bars([['criterion .95',58.4,'alt'],['criterion .99',67.8,'alt']],90,'sc2');
+// ---------- start
+{const t0=G.translateFull(D.pn2.t);st={mask:t0.mask,cb:0,q:t0.round}}
+renderAll();galStart();
+}
+
+</script>
+<script>
+{
+const SD={"let":{"∅":[[[0.0,0.5],[0.0,1.0]],[[1.0,0.0],[1.0,1.0]],[[0.5,0.0],[1.0,0.0]],[[0.0,0.5],[1.0,0.5]],[[0.5,0.0],[0.4025,0.0096],[0.3087,0.0381],[0.2222,0.0843],[0.1464,0.1464],[0.0843,0.2222],[0.0381,0.3087],[0.0096,0.4025],[0.0,0.5]]],"t":[[[0.5,0.0],[1.0,0.0]],[[0.5,1.0],[1.0,1.0]],[[0.5,0.0],[0.4025,0.0096],[0.3087,0.0381],[0.2222,0.0843],[0.1464,0.1464],[0.0843,0.2222],[0.0381,0.3087],[0.0096,0.4025],[0.0,0.5]],[[0.5,1.0],[0.4025,0.9904],[0.3087,0.9619],[0.2222,0.9157],[0.1464,0.8536],[0.0843,0.7778],[0.0381,0.6913],[0.0096,0.5975],[0.0,0.5]]],"s":[[[1.0,0.0],[1.0,1.0]],[[0.0,1.0],[1.0,1.0]]],"m":[[[0.5,0.0],[0.5,1.0]],[[0.0,1.0],[1.0,0.0]]],"d":[[[0.0,0.5],[0.0,1.0]],[[0.5,0.0],[1.0,0.0]],[[0.1464,0.1464],[1.0,1.0]],[[0.5,0.0],[0.4025,0.0096],[0.3087,0.0381],[0.2222,0.0843],[0.1464,0.1464],[0.0843,0.2222],[0.0381,0.3087],[0.0096,0.4025],[0.0,0.5]]],"k":[[[0.0,0.0],[0.0,0.5]],[[0.5,1.0],[1.0,1.0]],[[0.0,0.0],[1.0,1.0]],[[0.5,1.0],[0.4025,0.9904],[0.3087,0.9619],[0.2222,0.9157],[0.1464,0.8536],[0.0843,0.7778],[0.0381,0.6913],[0.0096,0.5975],[0.0,0.5]]],"l":[[[0.5,0.0],[0.4025,0.0096],[0.3087,0.0381],[0.2222,0.0843],[0.1464,0.1464],[0.0843,0.2222],[0.0381,0.3087],[0.0096,0.4025],[0.0,0.5]],[[0.5,0.0],[0.5975,0.0096],[0.6913,0.0381],[0.7778,0.0843],[0.8536,0.1464],[0.9157,0.2222],[0.9619,0.3087],[0.9904,0.4025],[1.0,0.5]],[[0.5,1.0],[0.5975,0.9904],[0.6913,0.9619],[0.7778,0.9157],[0.8536,0.8536],[0.9157,0.7778],[0.9619,0.6913],[0.9904,0.5975],[1.0,0.5]],[[0.5,1.0],[0.4025,0.9904],[0.3087,0.9619],[0.2222,0.9157],[0.1464,0.8536],[0.0843,0.7778],[0.0381,0.6913],[0.0096,0.5975],[0.0,0.5]]],"n":[[[0.0,0.0],[0.0,1.0]],[[0.0,0.0],[1.0,0.0]],[[0.0,0.5],[1.0,0.5]],[[0.0,1.0],[1.0,1.0]]],"f":[[[0.0,0.0],[0.0,1.0]],[[1.0,0.0],[1.0,1.0]],[[0.0,0.0],[1.0,1.0]]],"b":[[[1.0,0.0],[1.0,1.0]],[[0.0,0.5],[1.0,0.5]],[[0.0,1.0],[1.0,0.0]]],"h":[[[0.0,0.0],[0.0,1.0]],[[0.5,0.0],[0.5,1.0]],[[0.0,1.0],[1.0,1.0]],[[0.0,1.0],[1.0,0.0]]],"p":[[[0.5,0.0],[0.5,1.0]],[[0.0,0.0],[1.0,0.0]],[[0.0,1.0],[1.0,1.0]],[[0.0,1.0],[1.0,0.0]],[[0.0,0.0],[1.0,1.0]]],"r":[[[0.5,0.0],[0.5,1.0]],[[0.5,0.0],[1.0,0.0]],[[0.5,1.0],[1.0,1.0]],[[0.1464,0.8536],[1.0,0.0]],[[0.5,0.0],[0.4025,0.0096],[0.3087,0.0381],[0.2222,0.0843],[0.1464,0.1464],[0.0843,0.2222],[0.0381,0.3087],[0.0096,0.4025],[0.0,0.5]],[[0.5,1.0],[0.4025,0.9904],[0.3087,0.9619],[0.2222,0.9157],[0.1464,0.8536],[0.0843,0.7778],[0.0381,0.6913],[0.0096,0.5975],[0.0,0.5]]],"y":[[[0.5,0.0],[0.5,1.0]],[[1.0,0.0],[1.0,1.0]],[[0.0,1.0],[1.0,1.0]],[[0.0,1.0],[1.0,0.0]]],"g":[[[0.0,0.0],[0.0,1.0]],[[1.0,0.0],[1.0,1.0]],[[0.0,0.0],[1.0,0.0]],[[0.0,0.5],[1.0,0.5]],[[0.0,1.0],[1.0,0.0]]],"j":[[[0.0,0.5],[0.0,1.0]],[[1.0,0.5],[1.0,1.0]],[[0.0,0.5],[1.0,0.5]],[[0.0,1.0],[1.0,1.0]],[[0.5,0.0],[0.4025,0.0096],[0.3087,0.0381],[0.2222,0.0843],[0.1464,0.1464],[0.0843,0.2222],[0.0381,0.3087],[0.0096,0.4025],[0.0,0.5]],[[0.5,0.0],[0.5975,0.0096],[0.6913,0.0381],[0.7778,0.0843],[0.8536,0.1464],[0.9157,0.2222],[0.9619,0.3087],[0.9904,0.4025],[1.0,0.5]]],"x":[[[0.0,0.0],[0.5,0.0]],[[0.0,0.5],[1.0,0.5]],[[0.0,1.0],[0.5,1.0]],[[0.0,0.0],[0.8536,0.8536]],[[0.5,0.0],[0.5975,0.0096],[0.6913,0.0381],[0.7778,0.0843],[0.8536,0.1464],[0.9157,0.2222],[0.9619,0.3087],[0.9904,0.4025],[1.0,0.5]],[[0.5,1.0],[0.5975,0.9904],[0.6913,0.9619],[0.7778,0.9157],[0.8536,0.8536],[0.9157,0.7778],[0.9619,0.6913],[0.9904,0.5975],[1.0,0.5]]],"c":[[[0.0,0.5],[0.0,1.0]],[[0.5,0.0],[1.0,0.0]],[[0.0,0.5],[1.0,0.5]],[[0.0,1.0],[1.0,0.0]],[[0.1464,0.1464],[1.0,1.0]],[[0.5,0.0],[0.4025,0.0096],[0.3087,0.0381],[0.2222,0.0843],[0.1464,0.1464],[0.0843,0.2222],[0.0381,0.3087],[0.0096,0.4025],[0.0,0.5]]],"w":[[[0.0,0.5],[0.0,1.0]],[[1.0,0.0],[1.0,0.5]],[[0.5,0.0],[1.0,0.0]],[[0.0,1.0],[0.5,1.0]],[[0.1464,0.1464],[0.8536,0.8536]],[[0.5,0.0],[0.4025,0.0096],[0.3087,0.0381],[0.2222,0.0843],[0.1464,0.1464],[0.0843,0.2222],[0.0381,0.3087],[0.0096,0.4025],[0.0,0.5]],[[0.5,1.0],[0.5975,0.9904],[0.6913,0.9619],[0.7778,0.9157],[0.8536,0.8536],[0.9157,0.7778],[0.9619,0.6913],[0.9904,0.5975],[1.0,0.5]]],"v":[[[0.0,0.0],[0.0,1.0]],[[0.5,0.0],[0.5,1.0]],[[0.0,0.0],[1.0,0.0]],[[0.0,0.5],[1.0,0.5]],[[0.0,1.0],[1.0,1.0]],[[0.0,1.0],[1.0,0.0]]],"z":[[[1.0,0.0],[1.0,1.0]],[[0.0,0.0],[1.0,0.0]]]},"wf":{"∅":0.6,"t":1.0,"s":1.0,"m":1.0,"d":1.0,"k":1.0,"l":0.6,"n":0.6,"f":1.0,"b":1.0,"h":1.0,"p":1.0,"r":1.0,"y":1.0,"g":1.0,"j":0.6,"x":1.0,"c":1.0,"w":1.0,"v":1.0,"z":0.6},"cod":{"l":[[[0.0,0.4],[0.0,1.0]],[[1.0,0.4],[1.0,1.0]],[[0.0,0.4],[1.0,0.4]]],"r":[[[0.0,0.4],[0.0,1.0]],[[0.0,1.0],[1.0,0.4]],[[0.0,0.4],[1.0,1.0]]],"m":[[[0.0,0.7],[1.0,0.7]],[[0.0,1.0],[1.0,0.4]]],"s":[[[0.0,0.4],[0.0,1.0]],[[1.0,0.4],[1.0,1.0]],[[0.0,1.0],[1.0,1.0]]]},"med":{"r":[[[0.0,1.0],[1.0,1.0]]],"y":[[[0.0,1.0],[1.0,0.0]],[[0.0,0.0],[1.0,1.0]]],"l":[[[0.5,0.0],[0.5,1.0]],[[0.0,1.0],[1.0,0.0]]],"w":[[[0.5,0.0],[0.5,1.0]],[[0.0,0.0],[1.0,1.0]]]}};
+const $=id=>document.getElementById(id);
+// ---- constants (print_script/saccade_info.py, headline_signs.py, headline_render.py); lengths in letter heights
+const ASPECT=.75,LIFT=.3,TICK=.22,CARET_W=.3,N_END=.55,N_X=.9;
+let X0=.12,X1=.88;
+const RWF=5/9,SLOT_SEP=.3,GLYPH_GAP=.128,MED_H=1.89/4.11,SLOT_W=.35*ASPECT,N_DOT_R=.07,N_DOT_GAP=.15,DOT_CY=.78;
+const MARGIN_W=.34;            // clear space around the zero sign
+const C4={i:'dot-R',e:'tick-R',o:'dot-L',u:'tick-L'};   // c4 vowel code (the baseline), zero sign = dash
+const VS={a:null,zero:'dash',...C4};
+let V_DOT_R=.14;          // single dots: .14 as scored (smaller ones scored much worse); other radii are tests, not yet scored
+let V_DOT2_R=.07;           // double dots: their own radius, the same on every onset
+const SIGN6=['dot-L','dot-R','dot-LR','tick-L','tick-R','tick-LR'];
+const MIN_PARALLEL=.3,MIN_DOT_GAP=.05;          // parallel strokes >= .3 apart (feature_params GAP); dots: clear gap flagged below .05
+// clear space between the two marks of a double sign on a letter of width w (letter heights): ticks as parallel strokes, dots disc to disc
+const dblGap=(kind,w,x1,r)=>kind==='tick'?(x1-X0)*w:(x1-X0)*w-4*r;
+const ONS=Object.keys(SD.let),CONS='bcdfghjklmnprstvwxyz'.split('');
+const CODAS=['l','r','m','s'];
+const RARE=CONS.filter(c=>!'nlrmsyw'.includes(c));
+const medOK=(o,m)=>{if(!m)return true;if(o==='∅')return false;if('yw'.includes(m))return true;return 'pbtdkgf'.includes(o)&&!('td'.includes(o)&&m==='l')};
+const wOf=o=>ASPECT*(SD.wf[o]||1);
+const NMODES=[['bar','narrow bar | in the coda slot (preferred, working default)'],['caret',"caret over the letter's lower right (coda position), no extra width"],['dot','dot in the coda position'],['tick','tick above the letter (squeezes the vowel marks)'],['mid','middle tick between the vowel marks (considered, not preferred)'],['midring','ring in the centre (comparison)'],['midchev','chevron in the centre (comparison)'],['middiag','short slanted stroke in the centre (comparison)'],['middown','stroke hanging from the line, centre (comparison)']];
+// ---- drawing primitives: items are {l:[[x,y],...]} polylines or {c:[x,y],r} filled discs
+function disc(x,y,r){return {c:[x,y],r}}
+function signItems(v,nAbove,w,x0){return signItemsS(v?VS[v]:null,nAbove,w,x0)}
+const MIDK=['mid','midring','midchev','middiag','middown'];
+function signItemsS(s,nAbove,w,x0){return st.row&&Math.abs(w-.75)>1e-9?signItemsS0(s,nAbove,.75,x0+(w-.75)/2):signItemsS0(s,nAbove,w,x0)}
+function ringPts(cx,cy,r,n=16){return {l:Array.from({length:n+1},(_,k)=>[cx+r*Math.cos(2*Math.PI*k/n),cy+r*Math.sin(2*Math.PI*k/n)])}}
+function signItemsS0(s,nAbove,w,x0){            // headline_signs.sign_lines
+  const y=-LIFT,out=[],x1=nAbove&&!MIDK.includes(nAbove)?N_END:X1,P=(x,yy)=>[x0+x*w,yy];
+  if(s){const [k,pos]=s.split('-');
+    if(k!=='dot')out.push({l:[P(X0,y),P(x1,y)]});
+    if(k==='dot'){{const R=pos==='LR'?V_DOT2_R:V_DOT_R;for(const q of pos==='LR'?['L','R']:[pos]){const xc={L:X0+R/w,C:(X0+x1)/2,R:x1-R/w}[q];out.push(disc(x0+xc*w,y,R))}}}
+    else if(k==='tick'){for(const q of pos==='LR'?['L','R']:[pos]){const xc={L:X0,C:(X0+x1)/2,R:x1}[q];out.push({l:[P(xc,y),P(xc,y-TICK)]})}}
+    else if(k==='caret'){const hw=CARET_W/2/w,xc={L:X0+hw,C:(X0+x1)/2,R:x1-hw}[pos];out.push({l:[P(xc-hw,y),P(xc,y-TICK),P(xc+hw,y)]})}}
+  if(nAbove==='tick')out.push({l:[P(N_X,y),P(N_X,y-TICK)]});
+  else if(nAbove==='caret'){const hw=CARET_W/2/w,xc=Math.min(N_X,1-CARET_W/2/w);out.push({l:[P(xc-hw,y),P(xc,y-TICK),P(xc+hw,y)]})}
+  else if(MIDK.includes(nAbove)){const xc=(X0+X1)/2;       // the slot's centre; the vowel marks keep their full range
+    if(nAbove==='mid')out.push({l:[P(xc,y),P(xc,y-TICK)]});
+    else if(nAbove==='midring')out.push(ringPts(x0+xc*w,y,.08));
+    else if(nAbove==='midchev'){const hw=CARET_W/2/w;out.push({l:[P(xc-hw,y),P(xc,y-TICK),P(xc+hw,y)]})}
+    else if(nAbove==='middiag')out.push({l:[[x0+xc*w-.05,y],[x0+xc*w+.05,y-TICK]]});
+    else out.push({l:[P(xc,y),[x0+xc*w,y+.16]]})}
+  return out}
+const scl=(ls,x0,y0,sx,sy)=>ls.map(l=>({l:l.map(p=>[x0+p[0]*sx,y0+p[1]*sy])}));
+// ---- one block: returns {items,boxes,adv}; boxes are slot outlines {x,y,w,h,k}
+function block(sp,x0,nm){
+  const {on,med,v,fin}=sp,w=wOf(on),items=[],boxes=[];
+  const nAbove=fin==='n'&&(nm==='tick'||MIDK.includes(nm))?nm:null;
+  const stackFin=med&&(CODAS.includes(fin)||(fin==='n'&&nm!=='tick'&&!MIDK.includes(nm)));
+  items.push(...scl(SD.let[on],x0,0,w,1));
+  items.push(...signItems(v==='zero'?'zero':v,nAbove,w,x0));
+  boxes.push({x:x0,y:0,w,h:1,k:'onset'});
+  boxes.push({x:x0,y:-LIFT-TICK-.04,w,h:LIFT+TICK+.04-.06,k:'vowel'});
+  let adv=w,cw=0;
+  if(med){
+    let colW=SLOT_W;
+    if(stackFin){
+      let top,wc;
+      if(CODAS.includes(fin)){wc=RWF*ASPECT;top=.4}
+      else if(nm==='dot'){wc=(N_DOT_GAP+2*N_DOT_R+N_DOT_GAP);top=DOT_CY-N_DOT_R}
+      else if(nm==='caret'){wc=SLOT_W;top=.55}
+      else{wc=SLOT_W;top=.4}                      // bar: the n coda stacked under a medial is as wide as the medial slot
+      colW=Math.max(SLOT_W,wc);cw=colW;
+      const push=Math.max(0,MED_H-(top-SLOT_SEP));
+      items.push(...scl(SD.med[med],x0+w+.12*SLOT_W,-push,.76*SLOT_W,MED_H));
+      boxes.push({x:x0+w,y:-push,w:SLOT_W,h:MED_H,k:'medial'});
+      if(CODAS.includes(fin)){items.push(...scl(SD.cod[fin],x0+w,0,wc,1));boxes.push({x:x0+w,y:.4,w:wc,h:.6,k:'coda'})}
+      else if(nm==='dot'){items.push(disc(x0+w+colW/2,DOT_CY,N_DOT_R));boxes.push({x:x0+w,y:DOT_CY-N_DOT_R,w:colW,h:2*N_DOT_R,k:'-n'})}
+      else if(nm==='caret'){items.push({l:[[x0+w,1],[x0+w+colW/2,.55],[x0+w+colW,1]]});boxes.push({x:x0+w,y:.55,w:colW,h:.45,k:'-n'})}
+      else{items.push({l:[[x0+w+colW/2,.4],[x0+w+colW/2,1]]});boxes.push({x:x0+w,y:.4,w:colW,h:.6,k:'-n'})}
+    }else{
+      items.push(...scl(SD.med[med],x0+w+.12*SLOT_W,0,.76*SLOT_W,MED_H));
+      boxes.push({x:x0+w,y:0,w:SLOT_W,h:MED_H,k:'medial'});cw=SLOT_W}
+    adv=w+cw;
+  }
+  if(nAbove&&!MIDK.includes(nAbove))boxes.push({x:x0+w*.9,y:-LIFT-TICK,w:.05,h:TICK,k:'-n'});
+  if(nAbove&&MIDK.includes(nAbove)){const cx=x0+(st.row?(w-.75)/2+.75*(X0+X1)/2:w*(X0+X1)/2);boxes.push({x:cx-.05,y:-LIFT-TICK,w:.1,h:TICK+(nAbove==='middown'?.16:0),k:'-n'})}
+  if(fin==='n'&&nm==='caret'&&!med){const cwid=.35*RWF*ASPECT;      // drawn over the onset's lower right, no extra advance (N_OVERLAP)
+    items.push({l:[[x0+w-cwid,1],[x0+w-cwid/2,.55],[x0+w,1]]});boxes.push({x:x0+w-cwid,y:.55,w:cwid,h:.45,k:'-n'})}
+  return {items,boxes,adv,stack:stackFin}}
+// ---- a syllable (with trailing glyphs) -> placed items
+function syllable(sp,x,nm,nthin){
+  const items=[],boxes=[];let cx=x;
+  if(!sp.on){return {items,boxes,end:x}}
+  const b=block(sp,cx,nm);items.push(...b.items);boxes.push(...b.boxes);cx+=b.adv;
+  const fin=sp.fin,med=sp.med;
+  if(fin&&!b.stack){
+    if(CODAS.includes(fin)){cx+=GLYPH_GAP;const wc=RWF*ASPECT;items.push(...scl(SD.cod[fin],cx,0,wc,1));boxes.push({x:cx,y:.4,w:wc,h:.6,k:'coda'});cx+=wc}
+    else if(fin==='n'){
+      if(nm==='dot'){const wd=N_DOT_GAP+2*N_DOT_R+N_DOT_GAP;items.push(disc(cx+N_DOT_GAP+N_DOT_R,DOT_CY,N_DOT_R));boxes.push({x:cx,y:DOT_CY-N_DOT_R,w:wd,h:2*N_DOT_R,k:'-n'});cx+=wd}
+      else if(nm==='bar'){cx+=GLYPH_GAP;const wd=nthin*RWF*ASPECT;items.push({l:[[cx+wd/2,.4],[cx+wd/2,1]]});boxes.push({x:cx,y:.4,w:wd,h:.6,k:'-n'});cx+=wd}
+    }else{                                       // y, w (letter + zero sign) or a rarer coda letter + zero sign
+      cx+=GLYPH_GAP;const wl=wOf(fin);items.push(...scl(SD.let[fin],cx,0,wl,1));items.push(...signItems('zero',null,wl,cx));
+      boxes.push({x:cx,y:0,w:wl,h:1,k:'onset'});cx+=wl}
+  }
+  return {items,boxes,end:cx}}
+// ---- a unit list: syllable specs and half blocks, laid out left to right
+function layout(specs,nm,nthin){
+  let x=0;const items=[],boxes=[];
+  specs.forEach((sp,i)=>{
+    if(i)x+=GLYPH_GAP;
+    if(sp.half){const w=wOf(sp.on);items.push(...scl(SD.let[sp.on],x,0,w,1));items.push(...signItems('zero',null,w,x));boxes.push({x,y:0,w,h:1,k:'onset'});x+=w;return}
+    const s=syllable(sp,x,nm,nthin);items.push(...s.items);boxes.push(...s.boxes);x=s.end});
+  return {items,boxes,width:x}}
+// ---- SVG
+const NS='http://www.w3.org/2000/svg';
+const f=v=>Math.round(v*1000)/1000;
+function svgOf(L,o){          // o: unit px per letter height, outlines, labels, turned, pen
+  const S=o.unit,pen=o.pen||Math.max(1.2,.05*S),pad=.16;
+  const y0=-.62,y1=1.08,W=L.width+2*pad,H=y1-y0;
+  let s='<svg xmlns="'+NS+'" width="'+f(W*S)+'" height="'+f(H*S)+'" viewBox="'+f((-pad)*S)+' '+f(y0*S)+' '+f(W*S)+' '+f(H*S)+'" role="img" aria-label="'+(o.label||'syllable')+'">';
+  if(o.turned)s+='<g transform="rotate(180 '+f((L.width/2)*S)+' '+f(((y0+y1)/2)*S)+')">';
+  if(o.outlines){const col={onset:'var(--ink)',vowel:'var(--blue)',medial:'var(--red)',coda:'var(--blue)','-n':'var(--red)'};
+    L.boxes.forEach(b=>{s+='<rect x="'+f(b.x*S)+'" y="'+f(b.y*S)+'" width="'+f(b.w*S)+'" height="'+f(b.h*S)+'" fill="none" stroke="'+col[b.k]+'" stroke-width="1" stroke-dasharray="4 3" opacity=".7"/>';
+      if(o.labels&&!o.turned)s+='<text x="'+f((b.x+b.w/2)*S)+'" y="'+f((b.y+b.h)*S+(b.k==='vowel'?-3:11))+'" text-anchor="middle" font-size="10" fill="'+col[b.k]+'" stroke="none">'+({onset:'O',vowel:'V',medial:'M',coda:'C','-n':'n'})[b.k]+'</text>'})}
+  s+='<g fill="none" stroke="currentColor" stroke-width="'+f(pen)+'" stroke-linecap="round" stroke-linejoin="round">';
+  L.items.forEach(it=>{
+    if(it.c)s+='<circle cx="'+f(it.c[0]*S)+'" cy="'+f(it.c[1]*S)+'" r="'+f(it.r*S)+'" fill="currentColor" stroke="none"/>';
+    else s+='<polyline points="'+it.l.map(p=>f(p[0]*S)+','+f(p[1]*S)).join(' ')+'"/>'});
+  s+='</g>';if(o.turned)s+='</g>';return s+'</svg>'}
+// ---- spec helpers and naming
+const spell=sp=>sp.half?sp.on:(sp.on==='∅'?'':sp.on)+(sp.med||'')+sp.v+(sp.fin||'');
+function layoutName(sp,nm){
+  if(sp.half)return 'bare consonant (letter + zero sign)';
+  const e=sp.on==='∅',m=!!sp.med,fin=sp.fin;let p=[];
+  p.push(e?'empty onset':'onset');if(m)p.push('medial');p.push(sp.v==='a'?'vowel a (no mark)':'vowel '+sp.v+' (mark above)');
+  let t=p.join(' + ');
+  if(!fin)return t;
+  if(CODAS.includes(fin))return t+' + reduced coda '+fin+(m?' (medial stacked above the coda, pushed up into the vowel-mark line)':'');
+  if(fin==='n'){const d={caret:"-n caret over the letter's lower right (coda position)",tick:'-n tick above the letter',dot:'-n dot in the coda position',bar:'-n narrow bar in the coda slot (preferred)',mid:'-n middle tick between the vowel marks',midring:'-n ring between the vowel marks',midchev:'-n chevron between the vowel marks',middiag:'-n short slanted stroke between the vowel marks',middown:'-n stroke hanging from the line, between the vowel marks'}[nm];
+    return t+' + '+d+((nm!=='tick'&&!MIDK.includes(nm))&&m?' (stacked under the medial)':'')}
+  if(fin==='y'||fin==='w')return t+' + final '+fin+' as a full letter with a zero sign';
+  return t+' + rarer coda '+fin+' as a full letter with a zero sign'}
+// ---- state
+const st={vs:{...C4},r:.07,e:0,rs:.14,row:false,on:'t',med:'',v:'a',fin:'',nOn:'',nV:'a',nm:'bar',nw:.2,out:true,turned:false};
+const CARDS=[
+ ['onset + a (no mark)',{on:'t',med:'',v:'a',fin:''}],['onset + marked vowel',{on:'t',med:'',v:'i',fin:''}],
+ ['empty onset + vowel',{on:'∅',med:'',v:'o',fin:''}],['onset + medial + vowel',{on:'p',med:'r',v:'e',fin:''}],
+ ['onset + vowel + reduced coda',{on:'t',med:'',v:'a',fin:'l'}],['onset + medial + vowel + coda',{on:'t',med:'r',v:'e',fin:'m'}],
+ ['-n, no medial',{on:'t',med:'',v:'a',fin:'n'}],['-n, with a medial',{on:'t',med:'r',v:'a',fin:'n'}],
+ ['-y or -w after a vowel',{on:'t',med:'',v:'a',fin:'y'}],['-w after another vowel',{on:'k',med:'',v:'u',fin:'w'}],
+ ['rarer coda (letter + zero sign)',{on:'t',med:'',v:'a',fin:'k'}],['bare consonant, then a block',[{half:1,on:'s'},{on:'t',med:'',v:'a',fin:''}]]];
+function renderCards(){
+  const nm=st.nm,h=[];
+  CARDS.forEach(([t,sp])=>{const L=layout(Array.isArray(sp)?sp:[sp],nm,st.nw);
+    h.push('<figure class="sc"><div>'+svgOf(L,{unit:78,outlines:true,labels:true,label:t})+'</div><figcaption><b>'+t+'</b>'+(Array.isArray(sp)?'':' <span class="mut">'+spell(sp)+'</span>')+'</figcaption></figure>')});
+  $('sy-cards').innerHTML=h.join('')}
+function specNow(){const a=[{on:st.on,med:st.med,v:st.v,fin:st.fin}];if(st.nOn)a.push({on:st.nOn,med:'',v:st.nV,fin:''});return a}
+function renderComposer(){
+  const sp=specNow(),L=layout(sp,st.nm,st.nw);
+  $('sy-big').innerHTML=svgOf(L,{unit:150,outlines:st.out,labels:true,turned:st.turned,label:spell(sp[0])+(sp[1]?' '+spell(sp[1]):'')});
+  $('sy-small').innerHTML=svgOf(L,{unit:16,outlines:false,turned:st.turned,pen:1.3,label:'reading size'});
+  let nameTxt=layoutName(sp[0],st.nm);
+  const b0=L.boxes;
+  $('sy-name').textContent='Layout: '+nameTxt+'.';
+  let gapTxt='';
+  if(sp[0].fin==='n'&&st.nm==='bar'&&sp[1]){
+    const wd=st.nw*RWF*ASPECT;gapTxt=' The bar sits in a '+f(wd)+' letter-height slot; clear space each side of the stem is about '+f(GLYPH_GAP+wd/2)+' letter heights'+(sp[0].med?' (with a medial the bar is stacked under it in a full coda-width column instead).':'.')}
+  $('sy-gap').textContent='Spelling: '+(sp[0].on==='∅'?'(empty)':sp[0].on)+(sp[0].med||'')+sp[0].v+(sp[0].fin||'')+(sp[1]?' + '+spell(sp[1]):'')+'.'+gapTxt}
+function fillSel(id,vals,cur){$(id).innerHTML=vals.map(v=>'<option value="'+v[0]+'"'+(v[0]===cur?' selected':'')+'>'+v[1]+'</option>').join('')}
+function controls(){
+  fillSel('sy-on',ONS.map(o=>[o,o==='∅'?'none (empty onset)':o]),st.on);
+  const ms=[['','none']].concat(['r','l','y','w'].filter(m=>medOK(st.on,m)).map(m=>[m,m]));
+  if(!ms.some(m=>m[0]===st.med))st.med='';
+  fillSel('sy-med',ms,st.med);
+  fillSel('sy-v',['a','e','i','o','u'].map(v=>[v,v]),st.v);
+  const fs=[['','none'],['n','n (see the -n sign below)']].concat(CODAS.map(c=>[c,c+' (reduced coda)'])).concat([['y','y'],['w','w']]).concat(RARE.map(c=>[c,c+' (rarer: letter + zero sign)']));
+  fillSel('sy-fin',fs,st.fin);
+  fillSel('sy-non',[['','none']].concat(ONS.filter(o=>o!=='∅').map(o=>[o,o])),st.nOn);
+  fillSel('sy-nv',['a','e','i','o','u'].map(v=>[v,v]),st.nV);
+  $('sy-nm').innerHTML=NMODES.map(m=>'<button type="button" role="radio" aria-checked="'+(m[0]===st.nm)+'" data-m="'+m[0]+'">'+m[1]+'</button>').join('');
+  $('sy-nw').innerHTML=[.2,.35,.825].map(w=>'<button type="button" role="radio" aria-checked="'+(w===st.nw)+'" data-w="'+w+'">'+w+'</button>').join('');
+  $('sy-nwrap').hidden=st.nm!=='bar';
+  $('sy-out').checked=st.out;$('sy-turn').checked=st.turned}
+function setVS(){Object.assign(VS,st.vs);V_DOT2_R=st.r;V_DOT_R=st.rs;[X0,X1]=st.e?[0,1]:[.12,.88]}
+function vowelPanel(){
+  $('sy-ext').innerHTML='<p class="lbl" id="sy-el">End positions of the vowel marks (letter widths)</p><div class="seg" id="sy-ends" role="radiogroup" aria-labelledby="sy-el">'+[['.12 / .88',0],['0 / 1',1]].map(([t,k])=>'<button type="button" role="radio" aria-checked="'+(st.e===k)+'" data-e="'+k+'">'+t+'</button>').join('')+'</div>'
+    +'<p class="lbl" id="sy-rsl">Single dot radius (a test grid, only .14 has been scored)</p><div class="seg" id="sy-rsb" role="radiogroup" aria-labelledby="sy-rsl">'+[.14,.10,.07].map(r=>'<button type="button" role="radio" aria-checked="'+(r===st.rs)+'" data-rs="'+r+'">'+r+'</button>').join('')+'</div>'
+    +'<label><input type="checkbox" id="sy-row"'+(st.row?' checked':'')+'> One fixed mark row .75 wide, centred over every onset (narrow ones too)</label>';
+  const used={};for(const v of 'ieou')(used[st.vs[v]]=used[st.vs[v]]||[]).push(v);
+  $('sy-vs').innerHTML=['i','e','o','u'].map(v=>'<label>'+v+' <select data-v="'+v+'">'+SIGN6.map(k=>'<option value="'+k+'"'+(k===st.vs[v]?' selected':'')+'>'+k+(k===C4[v]?' (c4)':'')+'</option>').join('')+'</select></label>').join('');
+  $('sy-rad').innerHTML=[.07,.05].map(r=>'<button type="button" role="radio" aria-checked="'+(r===st.r)+'" data-r="'+r+'">'+r+'</button>').join('');
+  const dup=Object.entries(used).filter(([k,l])=>l.length>1).map(([k,l])=>l.join(' and ')+' both use '+k);
+  const issues=[];
+  for(const v of 'ieou'){const k=st.vs[v],[kind,pos]=k.split('-');if(pos!=='LR')continue;
+    for(const [lab,w] of [['wide onset',.75],['narrow onset',.45]]){
+      const x1=st.nm==='tick'?N_END:X1,g=dblGap(kind,w,x1,st.r);
+      if(kind==='tick'&&g<MIN_PARALLEL)issues.push(v+' '+k+' on a '+lab+(st.nm==='tick'?' with the -n tick above (sign range .55)':'')+': ticks only '+f(g)+' apart (limit '+MIN_PARALLEL+')');
+      if(kind==='dot'&&g<0)issues.push(v+' '+k+' on a '+lab+(st.nm==='tick'?' with the -n tick above':'')+': the two dots overlap at radius '+st.r);
+      else if(kind==='dot'&&g<MIN_DOT_GAP)issues.push(v+' '+k+' on a '+lab+': the dots are only '+f(g)+' apart at radius '+st.r)}}
+  if(MIDK.includes(st.nm)){
+    for(const v of 'ieou'){const [kind,pos]=st.vs[v].split('-');
+      for(const [lab,w0] of [['wide onset',.75],['narrow onset',.45]]){const w=st.row?.75:w0,xc=(X0+X1)/2;
+        const ends=pos==='LR'?['L','R']:[pos];
+        for(const q of ends){const xe=q==='L'?X0:X1,R=pos==='LR'?st.r:st.rs;
+          const d=Math.abs(xc-xe)*w;
+          if(kind==='tick'&&d<MIN_PARALLEL)issues.push(v+' '+st.vs[v]+' with the middle -n on a '+lab+': the ticks are '+f(d)+' apart (limit '+MIN_PARALLEL+')');
+          if(kind==='dot'){const g=(q==='L'?xc-(X0*w+R)/w:(X1*w-R)/w-xc)*w-R;if(g<0)issues.push(v+' '+st.vs[v]+' with the middle -n on a '+lab+': the dot covers the centre mark (gap '+f(g)+')');else if(g<MIN_DOT_GAP)issues.push(v+' '+st.vs[v]+' with the middle -n on a '+lab+': only '+f(g)+' between dot and centre mark')}}}}}
+  const same=['i','e','o','u'].every(v=>st.vs[v]===C4[v]);
+  $('sy-vsmsg').innerHTML=(dup.length?'<b class="warn">Same sign on two vowels: '+dup.join('; ')+'.</b> ':'')+(issues.length?'<b class="warn">Unavailable here: '+issues.join('; ')+'.</b> ':'')+(same?'This is the c4 code, the baseline (scored: 58.4 / 67.8 with the caret -n; layout of the latest runs). ':'No score: this code has not been tested. ');
+  // all six signs on a wide and a narrow onset
+  const cell=(k,on)=>{const w=wOf(on),x0=0,b={items:[...scl(SD.let[on],0,0,w,1),...signItemsS(k,null,w,0)],boxes:[],width:w};return svgOf(b,{unit:62,label:k+' on '+on,pen:3})};
+  $('sy-six').innerHTML='<table><thead><tr><th>sign</th><th>wide onset (t)</th><th>narrow onset (l)</th><th class="n">gap, wide</th><th class="n">gap, narrow</th></tr></thead><tbody>'+SIGN6.map(k=>{const [kind,pos]=k.split('-');
+    const gw=pos==='LR'?f(dblGap(kind,.75,X1,st.r)):'–',gn=pos==='LR'?f(dblGap(kind,.45,X1,st.r)):'–';
+    return '<tr><td>'+k+'</td><td>'+cell(k,'t')+'</td><td>'+cell(k,'l')+'</td><td class="n">'+gw+'</td><td class="n">'+gn+'</td></tr>'}).join('')+'</tbody></table>';
+  $('sy-gaps').innerHTML='<table><thead><tr><th>dot radius</th><th class="n">clear gap, wide</th><th class="n">clear gap, narrow</th></tr></thead><tbody>'+[.14,.10,.07,.05].map(r=>'<tr><td>'+r+'</td><td class="n">'+f(dblGap('dot',.75,X1,r))+'</td><td class="n">'+f(dblGap('dot',.45,X1,r))+'</td></tr>').join('')+'</tbody></table>'}
+function all(){setVS();controls();vowelPanel();renderCards();renderComposer();notes()}
+function notes(){const t={caret:"Caret over the lower right of the letter, in the coda position, with no extra width (it overlaps the onset's right edge on purpose). With a medial it stacks under the medial. The vowel sign keeps its full length. Best measured so far: 58.4 saccades per 100 words at criterion .95 and 67.8 at .99, in the layout of the latest runs (not comparable with the older bars above).",
+  dot:'Dot in the coda position (solid, radius .07, .15 clear each side). The user chose it earlier; measured worse than the caret: 65.5 to 66.4 at .95 with the c4 vowel code.',
+  tick:'Tick above the letter: 60.3 at .95 and 69.5 at .99, measured with the older medials.',
+  mid:'Middle tick between the vowel marks: the vowel marks keep their full range, the tick stands at the centre in the same height band, with no line of its own (a + n is this tick alone). Considered and not preferred; the search for a vowel-slot -n was stopped. Not scored.',
+  midring:'Hollow ring at the centre, for comparison only. Not scored.',midchev:'Chevron at the centre, for comparison only. Not scored.',middiag:'Short slanted stroke at the centre, for comparison only. Not scored.',
+  middown:'A stroke hanging from the line into the gap above the letter, at the centre; it comes after the middle tick. Not scored.',
+  bar:'Preferred by the user and the working default (reason: it allows for shorter words). Narrow bar | in the coda position, before the next onset, when the block has no medial (with a medial it stacks under it). Still not decided. Saccades per 100 words at criterion .95 / .99 (_pn2 onsets, c4 vowels, _pn3 medials, 2 seeds): '+({0.2:'width .2 (about .17 letter heights clear each side): 61.3 / 67.9',0.35:'width .35 (about .20 clear each side): 60.6 / 69.3',0.825:'width .825 (about .30 clear each side): 61.7 / 70.0'})[st.nw]+'. Compare the caret: 58.4 / 67.8. The onsets were not optimised with the bar beside them, and with the current letters most such bars would stand next to an onset stem on at least one side.'}[st.nm];
+  $('sy-nnote').textContent=t}
+['sy-on','sy-med','sy-v','sy-fin','sy-non','sy-nv'].forEach(id=>$(id).addEventListener('change',e=>{
+  const k={ 'sy-on':'on','sy-med':'med','sy-v':'v','sy-fin':'fin','sy-non':'nOn','sy-nv':'nV'}[id];st[k]=e.target.value;all()}));
+$('sy-nm').addEventListener('click',e=>{const b=e.target.closest('button');if(b){st.nm=b.dataset.m;all()}});
+$('sy-nw').addEventListener('click',e=>{const b=e.target.closest('button');if(b){st.nw=+b.dataset.w;all()}});
+$('sy-vs').addEventListener('change',e=>{const v=e.target.dataset.v;if(v){st.vs[v]=e.target.value;all()}});
+$('sy-ext').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.e!==undefined)st.e=+b.dataset.e;if(b.dataset.rs!==undefined)st.rs=+b.dataset.rs;all()});
+$('sy-ext').addEventListener('change',e=>{if(e.target.id==='sy-row'){st.row=e.target.checked;all()}});
+$('sy-rad').addEventListener('click',e=>{const b=e.target.closest('button');if(b){st.r=+b.dataset.r;all()}});
+$('sy-vreset').addEventListener('click',()=>{st.vs={...C4};st.r=.07;st.e=0;st.rs=.14;st.row=false;all()});
+$('sy-out').addEventListener('change',e=>{st.out=e.target.checked;renderComposer()});
+$('sy-turn').addEventListener('change',e=>{st.turned=e.target.checked;renderComposer()});
+all();
+window.SYL={layout,block,syllable,SD,st};
+}
+
+</script></body></html>

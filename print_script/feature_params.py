@@ -31,7 +31,9 @@ direction flips): every symmetry is a permutation of the features (SYM), derived
 import math
 import os
 
-FRAME = os.environ.get("FRAME", "full")             # full | half
+FRAME = os.environ.get("FRAME", "full")             # full | half | node | quad | quads
+QUAD_FRAMES = ("quad", "quads")                      # quadrant frames (2026-12-10): node strokes + one rounding bit @, quad_frame.py
+NODE_FRAMES = ("node",) + QUAD_FRAMES
 # fine positions (user, 2026-12-08: fine features "allow for letters to have more features to be distinct in things
 # like varying stroke position"): stems and bars may also stand on the quarter lines (l r stems at x .25 / .75, t b
 # bars at y .25 / .75). A quarter step is a fine feature, 1/2 bit (FINE_STEP); a full position step stays 1 bit.
@@ -82,7 +84,7 @@ for (axis, pos), nm in FULL_NAMES.items():
 NODE = {"a": (0., 0.), "b": (.5, 0.), "c": (1., 0.), "d": (0., .5), "e": (.5, .5), "f": (1., .5),
         "g": (0., 1.), "h": (.5, 1.), "i": (1., 1.)}
 LETTER_NAMES = [f for f in FEATURES]
-if FRAME == "node":
+if FRAME in NODE_FRAMES:
     LETTER_NAMES = []
     _nn = list(NODE)
     for i_, u in enumerate(_nn):
@@ -93,6 +95,8 @@ if FRAME == "node":
                    and min(y0, y1) - 1e-9 <= NODE[w][1] <= max(y0, y1) + 1e-9 for w in _nn):
                 continue                                         # passes through another node: not primitive
             dx, dy = x1 - x0, y1 - y0
+            if FRAME == "quad" and dx and dy and abs(dx) != abs(dy):
+                continue                                         # FRAME=quad: no steep strokes (quads has the 8)
             axis = ("v" if dx == 0 else "h" if dy == 0 else ("p" if dx * dy < 0 else "n") if abs(dx) == abs(dy)
                     else "q")
             pos = x0 if axis == "v" else y0 if axis == "h" else None
@@ -102,7 +106,15 @@ if FRAME == "node":
             LETTER_NAMES.append(nm)
     if FINE_POS:
         LETTER_NAMES += [f for f in "lrtb" if f in FEATURES]
-CORNERS = os.environ.get("CORNERS", "1") == "1"
+# FRAME=quad / quads (user, 2026-12-10, DECISIONS.md "Quadrant frame"): the 20 (quad) or 28 (quads) node strokes plus ONE
+# rounding feature "@" that rounds every outer corner of the letter at once (no corner bits: CORNER_OF stays empty, so
+# code_assign must switch its circle-for-square rule on explicitly). Every symmetry maps "@" to itself. The geometry
+# (validity upright and turned 180 degrees, which corners round, the arcs) lives in quad_frame.py.
+if FRAME in QUAD_FRAMES:
+    import quad_frame as QF
+    FEATURES["@"] = {"axis": "r", "pos": None, "span": None, "pts": [(.5, .5), (.5, .5)]}
+    LETTER_NAMES.append("@")
+CORNERS = os.environ.get("CORNERS", "1") == "1" and FRAME not in QUAD_FRAMES
 CORNER_R = float(os.environ.get("CORNER_R", .5))
 _SIDES = [f for f in LETTER_NAMES if FEATURES[f]["axis"] in "vh" and FEATURES[f]["pos"] in (0., 1.)]
 CORNER_OF = {}                                       # corner name -> (point, its two side features)
@@ -133,7 +145,7 @@ if CORNERS and FRAME == "full" and os.environ.get("INNER_CORNERS", "1") == "1":
                             "pts": [p, (p[0] + (b[0] + s_[0]) * INNER_R, p[1] + (b[1] + s_[1]) * INNER_R)]}
             LETTER_NAMES.append(nm)
 NAMES = list(FEATURES)
-CLASS_OF = {f: ("corner" if d["axis"] == "k" else "diagonal" if d["axis"] in "pn" else "long" if d["axis"] == "q" else
+CLASS_OF = {f: ("round" if d["axis"] == "r" else "corner" if d["axis"] == "k" else "diagonal" if d["axis"] in "pn" else "long" if d["axis"] == "q" else
                 "side" if d["pos"] in (0., 1.) else "centre" if d["pos"] == .5 else "quarter")
             for f, d in FEATURES.items()}
 CLASS_OF.update({f: "inner" for f in INNER})
@@ -151,6 +163,38 @@ def _dir(f):
     return (x1 - x0) * ASPECT, y1 - y0
 
 
+def _quad_ids(feats):
+    return [QF.IDX[f] for f in feats if f != "@"]
+
+
+def _quad_valid(feats, gap, min_angle, aspect=None):
+    """Quadrant frames: the strokes are valid upright and turned 180 degrees; the bit @ needs a qualifying corner and an
+    allowed rounding (quad_frame.valid). gap / min_angle / aspect other than the defaults skip the cached pair table."""
+    ids = _quad_ids(feats)
+    rounded = "@" in feats
+    if (gap, min_angle, aspect) != (GAP, MIN_ANGLE, None):
+        for s in QF.ORI_QUAD:
+            l = QF.mapped(ids, s)
+            for a in range(len(l)):
+                for b in range(a + 1, len(l)):
+                    if QF.pair_check(QF.PIECES[l[a]]["pts"], QF.PIECES[l[b]]["pts"], gap, min_angle, aspect or QF.ASPECT):
+                        return False
+        return not rounded or QF.rounding_verdict(ids)["ok"]
+    return QF.valid(ids, rounded)
+
+
+def arc_indicators(feats):
+    """12-vector (quad frame, ARC_NAMES order): which arcs the rounding bit draws in this letter. The fit uses these, one
+    indicator per possible arc; the design rules count the one bit @."""
+    have = set(QF.arc_ids(_quad_ids(feats))) if "@" in feats else set()
+    return [1. if a in have else 0. for a in QF.ARCS_QUAD]
+
+
+def round_corners(feats):
+    """Vertices (node letters) of a quadrant-frame letter where the rounding bit would round a corner."""
+    return QF.round_corners(_quad_ids(feats))
+
+
 def valid(feats, gap=None, min_angle=None):
     """A writable letter: every corner bit has both of its sides and nothing but them (and a 45-degree diagonal ending
     in the corner) inside its arc's square; parallel strokes stand >= gap apart where they run side by side (no
@@ -158,6 +202,8 @@ def valid(feats, gap=None, min_angle=None):
     Measured at the letter's width ASPECT."""
     gap = GAP if gap is None else gap
     min_angle = MIN_ANGLE if min_angle is None else min_angle
+    if FRAME in QUAD_FRAMES:
+        return _quad_valid(feats, gap, min_angle)
     fs = set(feats)
     strokes = [f for f in fs if f not in CORNER_OF]
     for c in fs:
@@ -266,6 +312,8 @@ for _p in SYM:
 
 def is_square(feats):
     """All four sides present (full mode: L R T B; half mode: both halves of each)."""
+    if FRAME in QUAD_FRAMES:
+        return False                                  # no square-as-circle variant: the bit does the rounding
     fs = set(feats)
     full = [f for f in NAMES if CLASS_OF[f] == "side" and not f.startswith("[") and FEATURES[f]["span"] == (0., 1.)]
     node = [f for f in NAMES if CLASS_OF[f] == "side" and f.startswith("[")]
@@ -340,7 +388,9 @@ def realize(code, var=None):
     v = dict(VARIANT_DEFAULT, **(var or {}))
     feats = parse(code) if isinstance(code, str) else list(code)
     lines = []
-    if v["round"] >= .5 and is_square(feats):
+    if FRAME in QUAD_FRAMES:                          # drawing = strokes, arcs where the bit rounds a corner
+        lines = [[tuple(p) for p in l] for l in QF.realize(_quad_ids(feats), "@" in feats)]
+    elif v["round"] >= .5 and is_square(feats):
         lines.append(list(RING))
         for f in feats:
             if CLASS_OF[f] in ("side", "corner"):
@@ -350,7 +400,7 @@ def realize(code, var=None):
                 a = (_K + (1 - 2 * _K) * a[0], _K + (1 - 2 * _K) * a[1])
                 b = (_K + (1 - 2 * _K) * b[0], _K + (1 - 2 * _K) * b[1])
             lines.append([a, b])
-    else:
+    if FRAME not in QUAD_FRAMES and not (v["round"] >= .5 and is_square(feats)):
         feats_s = [f for f in feats if f not in CORNER_OF]
         segs = [tuple(FEATURES[f]["pts"]) for f in feats_s]
         for k, (a, b) in enumerate(segs):
@@ -374,6 +424,8 @@ def connected(feats, eps=.03):
     """One connected piece (strokes touch within eps, measured on the drawn segments)."""
     import numpy as np
     feats = list(feats)
+    if FRAME in QUAD_FRAMES:                          # strokes joined through shared grid points (as the page and the counts)
+        return QF.connected_grid(_quad_ids(feats))
     samp = {}
     for f in feats:
         a, b = FEATURES[f]["pts"]
@@ -393,9 +445,9 @@ def connected(feats, eps=.03):
 # axis; a full step (.5 of the frame) is 1 bit, a quarter step (FINE_POS) FINE_STEP bits. MOVE_BITS[(f, g)] = bits
 MOVES, MOVE_BITS = {}, {}
 _BY_PTS = {frozenset((round(x, 4), round(y, 4)) for x, y in d["pts"]): f for f, d in FEATURES.items()
-           if d["axis"] != "k"}
+           if d["axis"] not in ("k", "r")}
 for f, d in FEATURES.items():
-    if d["axis"] == "k":
+    if d["axis"] in ("k", "r"):
         continue
     for step, cost in ((.5, 1.), (.25, FINE_STEP)) if FINE_POS else ((.5, 1.),):
         for vx, vy in ((step, 0.), (-step, 0.), (0., step), (0., -step)):
@@ -489,6 +541,8 @@ NARROW_W = float(os.environ.get("NARROW_W", .45))
 
 def narrow_ok(code):
     feats = parse(code) if isinstance(code, str) else list(code)
+    if FRAME in QUAD_FRAMES:                          # all strokes keep the gap and the angle at the narrow width
+        return NARROW and _quad_valid([f for f in feats if f != "@"], GAP, MIN_ANGLE, NARROW_W)
     frame = set(slot_names(NARROW_W, 1.))
     return NARROW and all(f in frame or f in CORNER_OF for f in feats)
 
