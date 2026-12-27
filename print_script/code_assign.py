@@ -362,6 +362,11 @@ if os.environ.get("NULL_RING") == "1":               # the null onset keeps its 
 allowed[:, X_OUT] = False
 print("codewords within budget per letter: " + " ".join(f"{c} {int(allowed[i].sum())}" for i, c in enumerate(LET)),
       flush=True)
+if os.environ.get("DUMP_TERMS"):                     # quad_tier_prune.py: the letter-level terms of the objective, then stop
+    np.savez(os.environ["DUMP_TERMS"], LET=np.array(LET), freq=freq, W=W, MP=MP, budget=BUDGET_CX, min_bits=MIN_BITS,
+             shape_min=SHAPE_MIN, lambdas=np.array(LAMBDAS))
+    print(f"wrote {os.environ['DUMP_TERMS']}", flush=True)
+    sys.exit(0)
 
 
 # crowding of frequent sequences (user, 2026-12-08: "crowding for frequent sequences should be penalized"):
@@ -710,7 +715,7 @@ def cost_of(a, lam):
 def search(lam):
     """FAQ starts (the barycentre + FAQ_STARTS - 1 perturbed ones, fixed seeds), each rounded and descended."""
     T, U = terms(lam)
-    rng = np.random.default_rng(11)
+    rng = np.random.default_rng(int(os.environ.get("SEARCH_SEED", 11)))   # SEARCH_SEED: other random starts (default 11 = the older runs)
     bary = allowed / allowed.sum(1, keepdims=True)
     starts = []
     if os.environ.get("START_FROM"):                 # an earlier result as one more start (comparisons)

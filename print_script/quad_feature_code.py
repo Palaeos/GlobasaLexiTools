@@ -30,22 +30,61 @@ PIECES = [p["name"] for p in Q.PIECES]
 FEATS = PIECES + (["@"] if 4 in TIERS else [])
 TW = np.array([w for _, w in HR.line_transforms([[(0., 0.), (1., 1.)]])], np.float64)
 
+# KEEP_FILE (2026-12-27, quad_tier_prune.py): for the tiers in its "tier" field only the kept letters enter (a letter enters with
+# both drawings if either was kept); the other tiers enter whole
+KEEP = np.load(os.environ["KEEP_FILE"]) if os.environ.get("KEEP_FILE") else None
+KEEP_T = {int(KEEP["tier"])} if KEEP is not None else set()
+KEEP_M = set(int(m) for m in KEEP["masks"]) if KEEP is not None else set()
 masks, D, Dn, nidx_all = [], [], [], []
 for t in TIERS:
     lp = os.path.join(DIR, f"letters_t{t}.npy")
     ms = np.load(lp)
-    k = 0
+    k, n_t = 0, 0
     while os.path.exists(fp := os.path.join(DIR, f"tier{t}_{k:05d}.npz")):
         z = np.load(fp)
-        off = len(masks)
-        masks += [int(x) for x in z["masks"]]
-        D.append(z["D"])
-        Dn.append(z["Dn"])
-        nidx_all += [off + int(i) for i in z["narrow_idx"]]
         k += 1
-    assert len(masks) == sum(len(np.load(os.path.join(DIR, f"letters_t{u}.npy"))) for u in TIERS if u <= t), f"tier {t} incomplete"
+        n_t += len(z["masks"])
+        sel = np.array([t not in KEEP_T or int(m) in KEEP_M for m in z["masks"]], bool)
+        if not sel.any():
+            continue
+        newpos = np.cumsum(sel) - 1
+        off = len(masks)
+        masks += [int(x) for x in z["masks"][sel]]
+        D.append(z["D"][sel])
+        nsel = np.array([sel[int(i)] for i in z["narrow_idx"]], bool)
+        Dn.append(z["Dn"][nsel] if len(nsel) else z["Dn"])
+        nidx_all += [off + int(newpos[int(i)]) for i, s_ in zip(z["narrow_idx"], nsel) if s_]
+    assert n_t == len(ms), f"tier {t} incomplete"
+    print(f"tier {t}: {n_t} letters, {sum(1 for _ in ms) if t not in KEEP_T else len(KEEP_M)} entering", flush=True)
 D = np.concatenate(D).astype(np.float32)               # (n, 3, 6, K)
 Dn = np.concatenate(Dn).astype(np.float32)
+# BMAX (2026-12-27): letters whose drawings are all over BMAX bits (frozen BIT_METRIC=reader blank map) leave the space, the ring stays;
+# code_assign's budgets (<= the largest non-null budget) never admit them, and the dense matrices stay small
+if os.environ.get("BMAX"):
+    _rm = json.load(open(os.path.join(HERE, "out", "reader_metric_map.json"), encoding="utf8"))
+    _bas = RB.load_basis()
+
+    def _bits(Sx):
+        bl = np.zeros(len(Sx))
+        for s_, b in enumerate(_bas):
+            mu, V = b["mean"].astype(np.float64), b["V"].astype(np.float64)
+            c = Sx[:, s_].astype(np.float64)
+            bl += np.sqrt(np.maximum(0., mu @ mu + 2 * c @ (V @ mu) + (c * c).sum(1))) / 3
+        return np.round(2 * np.interp(bl, _rm["blank_x"], _rm["blank_y"])) / 2
+
+    _bm = float(os.environ["BMAX"])
+    _sq = sum(1 << PIECES.index(x) for x in ("[ab]", "[bc]", "[ad]", "[dg]", "[cf]", "[fi]", "[gh]", "[hi]"))
+    _ok = (_bits(D[:, :, 0]) <= _bm + 1e-9) | (np.array(masks) == _sq)
+    _okn = _bits(Dn[:, :, 0]) <= _bm + 1e-9
+    for k_, i in enumerate(nidx_all):
+        _ok[i] |= _okn[k_]
+    _new = np.cumsum(_ok) - 1
+    _nk = [k_ for k_, i in enumerate(nidx_all) if _ok[i]]
+    print(f"BMAX {_bm:g}: {int(_ok.sum())} of {len(masks)} letters keep a drawing within it", flush=True)
+    masks = [m for m, o in zip(masks, _ok) if o]
+    D = D[_ok]
+    Dn = Dn[_nk]
+    nidx_all = [int(_new[nidx_all[k_]]) for k_ in _nk]
 n = len(masks)
 base_of = list(range(n)) + nidx_all
 codes = [FP.join([PIECES[i] for i in QC.bits(m)]) for m in masks]
@@ -106,6 +145,10 @@ wts, _ = nnls(A_cls, dist)
 unit = 2 * wts[CL.index("side")]          # a full side stem (two halves) = 1 bit, as in feature_code.py, so MIN_BITS / CX_TOP keep their meaning
 cls_bits = {c: max(.5, round(2 * w / unit) / 2) for c, w in zip(CL, wts)}
 bits = {f: (cls_bits[FP.CLASS_OF[f]] if f in PIECES else 0) for f in FEATS}
+if os.environ.get("BITS_FROM"):          # 2026-12-27: later tiers keep tier 1's class bits (coarse rule), no refit per tier
+    _bf = json.load(open(os.environ["BITS_FROM"], encoding="utf8"))["bits"]
+    print("class bits from", os.environ["BITS_FROM"], "(refit would give:", {c: cls_bits[c] for c in CL}, ")", flush=True)
+    bits = {f: _bf.get(f, 0) for f in FEATS}
 print("salience per class -> bits:", ", ".join(f"{c} {w:.2f} -> {cls_bits[c]}" for c, w in zip(CL, wts)), flush=True)
 bv = np.array([bits[f] for f in FEATS], np.float32)
 BDm = np.zeros((N, N), np.float32)
