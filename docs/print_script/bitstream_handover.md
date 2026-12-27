@@ -818,3 +818,40 @@ New set (out/block_code_pn3.json): r = B (bottom bar, the simplest), y = PN (che
 Jittered pair likeness / 1-bit level (competing pairs ry, rl, rw, yw; < 1 = separated): new: ry .30, rl .42, rw .42, yw .78 (lw 41.7: not a minimal pair); current T/B/CB/CN set: ry 55.4 (translation-equivalent: height is the only cue), rl 9.8, yl 10.2, rw .42, yw .42, lw 6.3; hand set (r /, l \, y chevron, w ring): ry 18.9, rl 118.7 (mirror pair /, \), yl 18.9, rw 0, yw .01.
 So both the current bars and the hand set had competing pairs that jitter makes confusable; the new set separates them all. Saccades with c4 + -n caret overlapping the coda, 2 seeds (.95 / .99): new 58.4 [58.16, 58.69] / 67.8; current T/B/CB/CN 59.7 / 67.4; hand 59.7 [60.28, 59.14] / 68.0: equal within noise (the saccade reader judges medials at a fixed slot height and does not model the jitter), so the shape rule costs nothing.
 Keys: out/interim/07_pn3_c4_ncaret(_key).png (new medials, c4, -n caret; = latest / latest_key) and 08_pn2_c4_ntick_above(_key).png. The key now has a virama section (zero sign alone on k and t, rarer codas -k -t -p -b as letter + zero sign, one with a medial).
+
+## 2026-12-27: Quadrant tier 1 scored by saccades, exhausted; tier-2 pruning built (tier-2 search not run)
+
+User answers (2026-12-27): keep BIT_METRIC=reader; run AFK through tier 2. The session was cut short at bedtime after tier 1; tier 2 is staged (below).
+
+**Setup.** Bar -n baseline: `N_CODA=1 N_SHAPE=stem N_THIN_W=.2`, c4 vowels (`HS_SIGNS` dot-R/tick-R/dot-L/tick-L, `V_DOT_R=.14`), `_pn3` medials, `STACK=1 SIDE_MEDIALS=1 ONLY_SIDE=1`, **`LADDER=13`** (without it saccade_info scores 7 sizes, 7x the time), Rust engine (rr_passages; `SAC_PARITY=3` gave 0 count mismatches vs Python at every size and both criteria). One 2-seed run = 2 min at 4 threads. Letter sets via `quad_to_qap.py` (codas and the null ring from _pn2). Earlier par1 / par2 / proftest / rrbase outputs were all _pn2 (engine tests), not finalists.
+
+**Scores (saccades per 100 words, h 13, .95 / .99).**
+
+| set | source | seeds | .95 | .99 | proxy objective |
+|---|---|---|---|---|---|
+| _pn2 (baseline) | | 6 (rrbase) | 61.0 | 69.1 | |
+| _pn2 rerun | | 2 | 61.5 | 68.9 | |
+| q1b | q1c run 12 (= q1b best) | 6 | **52.4** | 60.0 | .0345365 |
+| q1a (ring substituted) | q1a best, searched WITHOUT NULL_RING | 6 | **52.4** | **59.1** | (.0262, other ∅; .035071 with the ring) |
+| q1c | q1c best = q1f = q1g | 2 | 53.9 | 61.2 | .034533-.034535 |
+| q1d | q1c run 3 | 2 | 53.9 | 61.6 | .034823 |
+| q1e | q1c run 9 | 2 | 53.4 | 60.7 | .034851 |
+
+Paired per-passage differences (same tapes, 6 seeds): q1b - _pn2 = -8.6 (95% -9.5..-7.7) / -9.1 (-10.1..-8.2), i.e. -14% / -13%; q1a - q1b = 0.0 (-0.7..+0.7) / -0.8 (-1.6..-0.0). Script: scratchpad paired.py (bootstrap over passages of the per-passage values).
+Why so much better than _pn2: tier-1 letters carry 27% less ink (mean stroke length 2.91 vs 3.99 letter heights; steep diagonals, no curved-corner polylines), so less crowding; all letters are tier 1 and valid upright + turned 180 (checked).
+Proxy vs saccades: the proxy's best (q1c) is ~1.5 behind q1a / q1b at .95; among q1b/c/d/e proxy order c<b<d<e, saccade order b<e<c=d. The proxy prunes, the count decides.
+
+**Exhaustion (tier 1).** Two more searches (`SEARCH_SEED` 23 from q1a-with-ring, 37 from q1b; 4 capacity + 12 FAQ starts each, ~9 min at 2 threads) both return exactly the q1c letters (.034533). No new optimum, so tier 1 counts as exhausted. **Tier-1 best = q1b (52.4 / 60.0); q1a-ring is equal at .95 and 0.8 better at .99 but was searched without NULL_RING, so its rule checks against the ring (minimal pairs vs ∅) are still to be run via `EVAL_FROM=out/code_assign_q1a_ring.json:0`.**
+
+**Tier-2 machinery (built, tested on tier 1, not yet run on tier 2).**
+- `code_assign.py`: `SEARCH_SEED` (default 11 = old runs); `DUMP_TERMS=path.npz` writes LET / freq / W / MP / budgets and exits (out/terms_q1.npz).
+- `quad_tier_prune.py`: streams a tier's reader data and keeps, per onset, the TOP_K best-response codewords against an incumbent (misreads + packing + minimal-pair hinges; crowding / naturalness / width left out, so K is generous) plus all cheaper than the incumbent's own. Tier-1 check: every frequent letter (t..l) is its own best response with equal cost; for rare letters the packing term dominates (r y g j x c could each drop 4 -> 3 bits alone). Tier 1 in 4 s; tier 2 (490k) estimated 6-7 min at 1 thread.
+- `quad_feature_code.py`: `KEEP_FILE` (only the kept letters of the pruned tier enter), `BMAX` (drop letters whose drawings are all over BMAX bits; the ring stays), `BITS_FROM` (class bits for the coarse rule frozen from tier 1, no refit per tier). Tier 1 with BMAX=4: 578 codewords; code_assign plans identical budgets and the same 531 within-budget codewords as on the full 4,785.
+
+**Remaining steps (tier 2), executable:**
+1. `TIER=2 TOP_K=300 CODE_ASSIGN=out/code_assign_q1b.json TERMS=out/terms_q1.npz OUT=out/prune_t2.npz python quad_tier_prune.py` (also with the q1a-ring incumbent; union the masks).
+2. `TIERS=1,2 KEEP_FILE=out/prune_t2.npz BMAX=4 BITS_FROM=$PWD/out/feature_code_quad_t1.json TAG=_t12 python quad_feature_code.py`.
+3. Search as the tier-1 script (scratchpad search_t1.sh = the 2026-12-10 command + NULL_RING=1) with `FEATURE_CODE=out/feature_code_quad_t12.json START_FROM=out/code_assign_q1b.json`, 2-3 SEARCH_SEEDs; score the distinct finalists (2 seeds, best two 6 seeds, paired vs q1b).
+4. Earn-its-place: each half-stroke letter swapped for its best tier-1 alternative (rest fixed); keep only if the swap costs more than seed noise.
+5. Renders + key for q1b and the tier-2 final (interim_render / headline_render).
+6. **Frequency-ranking caveat (user, 2026-12-27; see DECISIONS.md):** before adopting a set, check its robustness to the letter-frequency estimate (budgets follow the frequency order; f 4.21% vs b 4.19% sits on a 3 / 3.5-bit boundary).
