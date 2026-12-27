@@ -36,7 +36,7 @@ METRIC = os.environ.get("METRIC", "quad")
 ITERS = 8
 rng = np.random.default_rng(5)
 
-fc = json.load(open(os.path.join(OUT, "feature_code.json"), encoding="utf8"))
+fc = json.load(open(os.environ.get("FEATURE_CODE", os.path.join(OUT, "feature_code.json")), encoding="utf8"))   # FEATURE_CODE: another candidate file
 L_all, F = fc["letters"], list(fc["features"])
 keep = [i for i, c in enumerate(L_all) if not c.endswith("~")]      # narrow drawings: a width choice, not bits
 codes = [L_all[i] for i in keep]
@@ -49,13 +49,22 @@ for i, c in enumerate(codes):
 SYM_NAMES = list(fc["symmetries"])
 SYM = [np.array([fi[p[f]] for f in F]) for p in fc["symmetries"].values()]
 NS = len(SYM)
-LK = np.clip(np.array(fc["likeness"], float)[np.ix_(keep, keep)], 1e-12, 1.)
+if "matrices" in fc:                                  # quadrant-frame letter spaces keep their matrices in an npz (quad_feature_code.py)
+    _mz = np.load(fc["matrices"] if os.path.isabs(fc["matrices"]) else os.path.join(os.path.dirname(os.environ.get("FEATURE_CODE", "")), fc["matrices"]))
+    _LKa, _BDa = _mz["likeness"], _mz["bit_distance"]
+else:
+    _LKa, _BDa = np.array(fc["likeness"], float), np.array(fc["bit_distance"], float)
+LK = np.clip(_LKa[np.ix_(keep, keep)].astype(float), 1e-12, 1.)
 D = -2 * scipy.stats.norm.ppf(LK / 2)                 # the reader's own distance (noise units)
-BD = np.array(fc["bit_distance"], float)[np.ix_(keep, keep)]
+BD = _BDa[np.ix_(keep, keep)].astype(float)
 
 iu = np.triu_indices(len(codes), 1)
 near = LK[iu] > NEAR
 ni, nj = iu[0][near], iu[1][near]
+MAX_PAIRS = int(os.environ.get("MAX_PAIRS", 0))      # quadrant frames: millions of confusable pairs; a random subset of this many (0 = all)
+if MAX_PAIRS and len(ni) > MAX_PAIRS:
+    _s = np.sort(rng.choice(len(ni), MAX_PAIRS, replace=False))
+    ni, nj = ni[_s], nj[_s]
 perm = rng.permutation(len(ni))
 half = len(ni) // 2
 fit_i, fit_j, te_i, te_j = ni[perm[:half]], nj[perm[:half]], ni[perm[half:]], nj[perm[half:]]
@@ -107,6 +116,8 @@ else:
 sc = np.concatenate([[0.], np.maximum(0., v[nq:])])
 v[nq:] = sc[1:]
 unit = min(G[fi[f], fi[f]] for f in F if FP.CLASS_OF[f] not in ("corner", "inner"))    # least salient full stroke
+if FP.FRAME in FP.QUAD_FRAMES:        # the pieces are halves: a full side stem (two side pieces) = 1 bit, as in the other frames
+    unit = 2 * float(np.mean([G[fi[f], fi[f]] for f in F if FP.CLASS_OF[f] == "side"]))
 
 
 def rank(p, a, b):
@@ -139,5 +150,6 @@ res = {"metric": METRIC, "near": NEAR, "features": F, "G": G.tolist(), "symmetri
        "held_out": {"stored_bit_distance": r_bd, "class_bits_mod_symmetry": r_cls, "fitted": r_fit},
        "n_pairs": int(len(ni))}
 _tag = "" if METRIC == "quad" else "_" + METRIC
-json.dump(res, open(os.path.join(OUT, f"bit_fit{_tag}.json"), "w", encoding="utf8"), indent=1)
-print(f"wrote out/bit_fit{_tag}.json", flush=True)
+_outp = os.environ.get("BIT_FIT_OUT", os.path.join(OUT, f"bit_fit{_tag}.json"))   # BIT_FIT_OUT: write elsewhere (never overwrite the fit in use)
+json.dump(res, open(_outp, "w", encoding="utf8"), indent=1)
+print(f"wrote {_outp}", flush=True)

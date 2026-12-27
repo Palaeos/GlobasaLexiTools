@@ -75,8 +75,14 @@ INK = FP.INK
 # shape distance: bits apart after the best symmetry (symmetries are bit permutations, feature_code.py); SHAPE_MIN > 0
 # also keeps minimal pairs that many bits apart modulo turning / mirroring (no turned twins on minimal pairs)
 SHAPE_MIN = float(os.environ.get("SHAPE_MIN", 0))
+# circles for squares (the old variant "round"): on when the frame has no corner bits, as before (round = not CORNER_OF).
+# The quadrant frames (FRAME=quad / quads) have no corner bits either but round through their bit @, so the switch is explicit:
+# ROUND_SQUARES=0 / 1 overrides, and it defaults to 0 there (FP.realize ignores it in those frames anyway)
+ROUND_SQUARES = float(os.environ.get("ROUND_SQUARES", 0. if FP.FRAME in FP.QUAD_FRAMES else float(not FP.CORNER_OF)))
 _ci = {frozenset(FP.parse(c)): i for i, c in enumerate(CODES)}
-_tw = [[_ci[frozenset(p[f] for f in FP.parse(c))] for c in CODES] for p in fc["symmetries"].values()]
+# a turned / mirrored twin missing from the pool (quadrant frames: a letter valid upright and turned 180 need not be valid quarter-turned) maps to
+# the letter itself: that symmetry then adds nothing to the minimum
+_tw = [[_ci.get(frozenset(p[f] for f in FP.parse(c)), i) for i, c in enumerate(CODES)] for p in fc["symmetries"].values()]
 BDS = np.min([BD[:, q] for q in _tw], 0)
 # letters are not distinguished on fine features alone (user, 2026-12-08): fine features (quarter steps of a stroke's
 # position, curved corners: 1/2 bit each) give letters more ways to differ, but every pair of letters needs
@@ -102,7 +108,7 @@ cbits = (np.array(fc["letter_bits"], float) if "letter_bits" in fc
 # the coarse rule (BDC, strokes alone) stays on the feature bits: a design rule, not a measure
 BIT_METRIC = os.environ.get("BIT_METRIC", "class")
 if BIT_METRIC == "fit":
-    _bf = json.load(open(os.path.join(OUT, "bit_fit.json"), encoding="utf8"))
+    _bf = json.load(open(os.environ.get("BIT_FIT", os.path.join(OUT, "bit_fit.json")), encoding="utf8"))   # BIT_FIT: another fit file (never overwrite the one in use)
     assert _bf["features"] == list(F), "rerun bit_fit.py (feature list changed)"
     _G = np.array(_bf["G"]) / _bf["unit"]
     _A = np.zeros((NC, len(F)))
@@ -145,6 +151,25 @@ if BIT_METRIC == "fit":
     cbits[_hi] = np.round(2 * (_lq[-1] + (_q[_hi] - _xq[-1]) * (_lq[-1] - _lq[-2]) / max(_xq[-1] - _xq[-2], 1e-9))) / 2
     print(f"BIT_METRIC=fit: bit distance from bit_fit.json (quadratic form + symmetry costs); letter bits "
           f"{cbits.min():g}..{cbits.max():g}", flush=True)
+if os.environ.get("DUMP_METRIC"):                    # reader_metric_calib.py: the fitted metric in class-equivalent bits, for calibrating BIT_METRIC=reader
+    np.savez(os.environ["DUMP_METRIC"], BD=BD.astype(np.float32), cbits=cbits, codes=np.array(CODES))
+    sys.exit(0)
+# BIT_METRIC=reader (coordinator, 2026-12-10, working choice to be confirmed by the user: the quadrant frames' feature fit predicts the
+# reader poorly, held-out rank .45 | .55 against .71 | .80 in the Full frame): bit distance = a FROZEN monotone map of the reader's own
+# distance (the stored likeness, symmetries already in the reader's transforms: D = -2 Phi^-1(L / 2), noise units), a letter's bits =
+# a frozen map of its descriptor distance from the blank. Both maps are calibrated once on the Full-frame pool against the fitted
+# metric's class-equivalent bits (reader_metric_calib.py, out/reader_metric_map.json) so MIN_BITS / SHAPE_MIN / CX_TOP keep their
+# meaning; never recalibrated per tier. The coarse rule BDC stays on the strokes.
+if BIT_METRIC == "reader":
+    from scipy.stats import norm as _nm
+    _rm = json.load(open(os.environ.get("READER_MAP", os.path.join(OUT, "reader_metric_map.json")), encoding="utf8"))
+    _Dr = -2 * _nm.ppf(np.clip(LK / 2, 1e-300, .5))
+    BD = BDS = np.interp(_Dr, _rm["pair_x"], _rm["pair_y"])
+    np.fill_diagonal(BD, 0.)
+    BD = BDS = (BD + BD.T) / 2
+    _bl = np.load(os.path.join(os.path.dirname(_fcp), fc["matrices"]) if "matrices" in fc else os.environ["READER_BLANK"])["blank"].astype(float)
+    cbits = np.round(2 * np.interp(_bl, _rm["blank_x"], _rm["blank_y"])) / 2
+    print(f"BIT_METRIC=reader: bit distance from the reader distance (frozen map), letter bits {cbits.min():g}..{cbits.max():g}", flush=True)
 # COSET=1 (packing mode, user 2026-12-08): a letter is a CLUSTER of drawings, not one codeword: every drawing with the
 # same strokes (corner roundings, shoulders, the narrow width) realizes it, so any member may be drawn (allographs:
 # against crowding, for ligatures) and carries no information. Separation and likeness are taken between clusters:
@@ -169,7 +194,7 @@ if COSET:
           f"separation = closest members, likeness = most alike members", flush=True)
 # ∅'s ring (v2's vowel carrier): the square with all four corners curved when corner bits exist, else the square
 # (drawn round as a variant)
-RING = CODES.index(FP.join([f for f in FP.LETTER_NAMES if FP.CLASS_OF[f] in ("side", "corner")
+RING = CODES.index(fc["ring"]) if "ring" in fc else CODES.index(FP.join([f for f in FP.LETTER_NAMES if FP.CLASS_OF[f] in ("side", "corner")
                             and (FP.FEATURES[f]["span"] in (None, (0., 1.)) or f.startswith("["))]))
 CARRIER = [CODES.index(c) for c in fc.get("carrier_only", [])]   # ∅'s square / ring shapes, no other letter
 # letter-likeness (v2 letters rarely cross strokes in mid-air): full crossings at the centre (C, M, P, N all pass
@@ -331,6 +356,9 @@ allowed = cbits[None, :] <= BUDGET_CX[:, None] + 1e-9
 allowed[1:, RING] = False                            # the bare square / ring: ∅ only
 allowed[0, RING] = True                              # ∅ = the ring whatever its bits
 allowed[1:, CARRIER] = False
+if os.environ.get("NULL_RING") == "1":               # the null onset keeps its ring (user; step 6): no other codeword for it
+    allowed[0] = False
+    allowed[0, RING] = True
 allowed[:, X_OUT] = False
 print("codewords within budget per letter: " + " ".join(f"{c} {int(allowed[i].sum())}" for i, c in enumerate(LET)),
       flush=True)
@@ -414,7 +442,7 @@ if W_MODE == "coplaus":
           + f"; rank agreement with the minimal-pair weights {__import__('scipy.stats').stats.spearmanr(W[iu], _W_mp[iu])[0]:.2f}",
           flush=True)
 WID = np.array(fc.get("widths") or [FP.width_of(c) for c in CODES], float)   # drawn widths (narrow letters, user)
-_lines = [[[(x * w_, y) for x, y in l] for l in FP.realize(c, {"round": float(not FP.CORNER_OF)})]
+_lines = [[[(x * w_, y) for x, y in l] for l in FP.realize(c, {"round": ROUND_SQUARES})]
           for c, w_ in zip(CODES, WID)]
 import naturalness as NAT                                  # noqa: E402
 _nat_ref = NAT.reference()
@@ -425,7 +453,7 @@ if _nat_c.get("key") != _nat_ref["key"]:
 _new = 0
 for c, w_ in zip(CODES, WID):
     if c not in _nat_c["codes"]:
-        _nat_c["codes"][c] = NAT.measure_lines(FP.realize(c, {"round": float(not FP.CORNER_OF)}), w_)
+        _nat_c["codes"][c] = NAT.measure_lines(FP.realize(c, {"round": ROUND_SQUARES}), w_)
         _new += 1
 if _new:
     json.dump(_nat_c, open(_nat_path, "w", encoding="utf8"))
@@ -516,7 +544,10 @@ if BLOCK_CROWD:
     _cc = json.load(open(os.environ["CODA_CODE"], encoding="utf8"))
     _ch, _cwf = float(_cc.get("coda_h", 1.)), float(_cc.get("coda_w", 5 / 9))
     _cf = {c: (v if isinstance(v, str) else v.get("code")) for c, v in (_cc.get("codas") or _cc.get("assignment")).items()}
-    CODA_L = {c: [[(x * ASPECT * _cwf, 1 - _ch + y * _ch) for x, y in l] for l in FP.realize(v)] for c, v in _cf.items()}
+    # the codas come from the Full-frame stage (stems L C R T M B, diagonals P N); the quadrant frames draw the same strokes from their pieces
+    _LEG = {"L": "[ad][dg]", "C": "[be][eh]", "R": "[cf][fi]", "T": "[ab][bc]", "M": "[de][ef]", "B": "[gh][hi]", "P": "[ce][eg]", "N": "[ae][ei]"}
+    _cd = (lambda v: "".join(_LEG[ch] for ch in v if ch in _LEG)) if FP.FRAME in FP.QUAD_FRAMES else (lambda v: v)
+    CODA_L = {c: [[(x * ASPECT * _cwf, 1 - _ch + y * _ch) for x, y in l] for l in FP.realize(_cd(v))] for c, v in _cf.items()}
     _sg = {"mark_state": _ns["mark_state"], "CODA": CODA_L, "N_CODA": False, "N_OVERLAP": False, "STACK": False}   # code_assign: -n stays a mark, medials are letters (no stacked layout modelled here)
     for _node in _ast.parse(open(os.path.join(HERE, "saccade_info.py"), encoding="utf8").read()).body:
         if isinstance(_node, _ast.FunctionDef) and _node.name == "element_glyphs":
@@ -525,6 +556,12 @@ if BLOCK_CROWD:
     marks_of = lambda ms: [l for mk in ms if mk in _MKL for l in _MKL[mk]]
     # glyph stream statistics: pair weights between letters, and unary contexts per letter
     BGb = np.zeros((NL, NL))
+    # BAR_N=1 (coordinator, 2026-12-10, step 6): the -n bar | beside its onsets. N_THIN_W = the bar's slot width / (RWF x ASPECT) as in saccade_info
+    BAR_N = os.environ.get("BAR_N", "0") == "1"
+    NTW = float(os.environ.get("N_THIN_W", .2))
+    BAR_SLOT = NTW * (5 / 9) * ASPECT
+    BAR_L = [[(0., .4), (0., 1.)]]
+    BARF = [np.zeros(NL), np.zeros(NL)]          # weight of each onset followed / preceded by a bar
     _un = defaultdict(float)            # (letter, kind, key) -> weight; kinds: own marks, coda after, prev/next ctx
     _tot = 0.
     for w in words:
@@ -534,6 +571,15 @@ if BLOCK_CROWD:
             continue
         pw = weights.get(w, 0.) + FLOOR
         gs = _sg["element_glyphs"]([e for e in els if e[0] != "|"], _K)
+        if BAR_N:                       # -n as a bar | in the coda slot of a block without a medial: after its onset, before the next block's onset
+            _ee = [e for e in els if e[0] != "|"]
+            for k, e in enumerate(_ee):
+                if e[0] == "B" and e[4] == "n" and not e[2] and (e[1] or "∅") in pos:
+                    _un[(e[1] or "∅", "barafter", ())] += pw
+                    BARF[0][pos[e[1] or "∅"]] += pw
+                    if k + 1 < len(_ee) and _ee[k + 1][0] == "B" and (_ee[k + 1][1] or "∅") in pos:
+                        _un[(_ee[k + 1][1] or "∅", "barbefore", ())] += pw
+                        BARF[1][pos[_ee[k + 1][1] or "∅"]] += pw
         for k, (kind, t, _) in enumerate(gs):
             if kind == "full":
                 on, ms = t
@@ -565,6 +611,10 @@ if BLOCK_CROWD:
                     col[cw] = _crowd_off(L_, marks_of(key), 0.)          # marks are in letter units already
                 elif kind == "codaafter":
                     col[cw] = _crowd_off(L_, CODA_L[key], _wd[cw] + BLOCK_GAP)
+                elif kind == "barafter":       # the bar's stem stands in the middle of its slot, a letter gap after the letter
+                    col[cw] = _crowd_off(L_, BAR_L, _wd[cw] + BLOCK_GAP + BAR_SLOT / 2)
+                elif kind == "barbefore":
+                    col[cw] = _crowd_off(BAR_L, L_, BAR_SLOT / 2 + BLOCK_GAP)
                 elif kind == "codabefore":
                     col[cw] = _crowd_off(CODA_L[key], L_, ASPECT * _cwf + BLOCK_GAP)
                 elif kind == "prevmarks":       # marks of the previous glyph (a standard-width letter box) on the left
@@ -746,6 +796,11 @@ if os.environ.get("EVAL_FROM"):
             continue
         a = np.array([CODES.index(lt[c]) for c in LET])
         mis, cx, viol = parts(a)
+        _bad = [(LET[i], LET[j], round(float(BD[a[i], a[j]]), 2), round(float(BDS[a[i], a[j]]), 2)) for i, j in zip(*iu)
+                if MP[i, j] and (BD[a[i], a[j]] < MIN_BITS - 1e-9 or BDS[a[i], a[j]] < SHAPE_MIN - 1e-9)]
+        _bc = [(LET[i], LET[j], round(float(BDC[a[i], a[j]]), 2)) for i, j in zip(*iu) if BDC[a[i], a[j]] < COARSE_MIN - 1e-9]
+        print(f"  {spec}: minimal pairs under MIN_BITS {MIN_BITS:g} / SHAPE_MIN {SHAPE_MIN:g} (letter, letter, bits, bits mod symmetry): {_bad}; "
+              f"coarse-rule pairs: {_bc}", flush=True)
         cr1 = float(seq_crowd_1d(a))
         crb = float(seq_crowd_block(a)) if BLOCK_CROWD else None
         print(f"  {spec}: crowding per adjacency, 1-D chain {cr1:.3f}" + (f", block-aware {crb:.3f}" if BLOCK_CROWD else ""),
@@ -820,7 +875,7 @@ for lam_rel in LAMBDAS:
                     "nat_w": {"pen": PEN_W, "junc": JUNC_W, "ink": INK_W, "x": X_W},
                     "naturalness": {k: float((freq * NAT_M[k][best]).sum() / freq.sum()) for k in NAT_M}, "misreads": mis, "seq_crowding": float(seq_crowd(best)), "seq_w": SEQ_W, "huffman_excess": cx / freq.sum(), "bits": {c: float(cbits[best[i]]) for i, c in enumerate(LET)},
                     "huffman": {c: int(h) for c, h in zip(LET, HUF)}, "violations": viol,
-                    "agree": agree, "glb": bound, "runs": [float(c) for _, c in runs], "letters": {c: CODES[best[i]] for i, c in enumerate(LET)}})
+                    "agree": agree, "glb": bound, "runs": [float(c) for _, c in runs], "all_runs": [{"cost": float(c), "letters": {l_: CODES[a[i_]] for i_, l_ in enumerate(LET)}} for a, c in runs], "letters": {c: CODES[best[i]] for i, c in enumerate(LET)}})
 TAGA = os.environ.get("TAG", "")
 json.dump({"min_bits": MIN_BITS, "shape_min": SHAPE_MIN, "results": results},
           open(os.path.join(OUT, f"code_assign{TAGA}.json"), "w"),
