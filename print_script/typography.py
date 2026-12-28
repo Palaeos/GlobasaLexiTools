@@ -33,7 +33,8 @@ SOFT = .022                                        # soft: blur before the ink i
 ENDS = os.environ.get("ENDS", "flat")             # flat = the standard, song = the book style (user, 2026-12-28)
 # weights by size, as shares of the pen (larger type a thinner pen, small type a sturdier one; Song needs more than flat for the same colour);
 # headings and emphasis stand in the other style
-_W = {"flat": (.96, 1.06, 1.3), "song": (.88, .95, 1.1)}.get(ENDS, (.88, .95, 1.2))        # title, heading, emphasis
+STYLE_W = {"flat": (.96, 1.06, 1.3), "song": (.88, .95, 1.1)}      # by body style: title, heading, emphasis
+_W = STYLE_W.get(ENDS, (.88, .95, 1.2))
 KIND_W = {"title": float(os.environ.get("TITLE_W", _W[0])), "heading": float(os.environ.get("HEAD_W", _W[1]))}
 SMALL_W = float(os.environ.get("SMALL_W", 1.1))
 OTHER = os.environ.get("HEAD", {"flat": "song", "song": "flat"}.get(ENDS, ENDS))

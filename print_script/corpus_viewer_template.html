@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Globasa corpus in the print script</title>
+<style>
+:root { --bg:#fff; --ink:#161616; --dim:#666; --line:#d8d8d8; --bar:#f6f6f6; --hover:#e9eef6; --pick:#0b57a8; color-scheme:light dark; }
+@media (prefers-color-scheme:dark) { :root { --bg:#17181a; --ink:#e8e6e1; --dim:#a0a0a0; --line:#3a3c40; --bar:#202225; --hover:#2b3340; --pick:#8ab8f0; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui,sans-serif; }
+header { position:sticky; top:0; z-index:2; background:var(--bar); border-bottom:1px solid var(--line); padding:8px 16px; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; }
+header label { display:flex; gap:6px; align-items:center; white-space:nowrap; }
+select, button, input[type=search] { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:4px 8px; max-width:100%; }
+#text { width:18em; } #jump { width:11em; }
+button { cursor:pointer; }
+:focus-visible { outline:2px solid var(--pick); outline-offset:1px; }
+main { padding:16px 16px 45vh; margin:0 auto; }
+.cols { display:grid; gap:32px; align-items:start; } .cols h3 { font-size:13px; font-weight:600; color:var(--dim); margin:0; }
+.lat p { line-height:inherit; text-align:justify; margin:.5rem 0 0; hyphens:none; overflow-wrap:break-word; } .lat p.para { text-indent:1em; } .lat p.title { font-size:1.7em; } .lat p.heading { font-size:1.3em; }
+.lat p.title, .lat p.heading { text-align:left; margin-top:1.2rem; } .lat span { cursor:pointer; } .lat span.s { background:var(--hover); }
+.note, .tr, .where { color:var(--dim); }
+.note { font-size:13px; margin:0 0 12px; }
+.b { position:relative; }
+.b.para { margin-top:.5em; } .b.title, .b.heading { margin-top:1.2em; }
+.tr { margin:2px 0 14px; max-width:46em; }
+svg { display:block; overflow:visible; fill:var(--ink); }
+svg text { font-family:"DejaVu Sans",system-ui,sans-serif; }
+svg .gl { fill:var(--dim); }
+.w { cursor:pointer; } .w rect { fill:transparent; }
+.w.s rect { fill:var(--hover); } .w.p { fill:var(--pick); }
+#key { padding:12px 16px; border-bottom:1px solid var(--line); }
+#key h2 { font-size:13px; font-weight:600; margin:10px 0 4px; color:var(--dim); }
+#key .row { display:flex; flex-wrap:wrap; gap:4px 18px; }
+#key figure { margin:0; text-align:center; font-size:13px; }
+#key figure svg { margin:0 auto; }
+#info { position:fixed; left:0; right:0; bottom:0; z-index:3; max-height:42vh; overflow:auto; background:var(--bar); border-top:1px solid var(--line); padding:12px 16px; }
+#info .in { max-width:900px; margin:0 auto; display:grid; grid-template-columns:auto 1fr auto; gap:4px 20px; align-items:start; }
+#info b { font-size:17px; } #info p { margin:4px 0; }
+.btns { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+.hit { border-top:1px solid var(--line); padding:10px 0; } .hit p { margin:4px 0; }
+.where { font-size:13px; }
+[hidden] { display:none !important; }
+@media (max-width:640px) { header { position:static; } #info .in { grid-template-columns:1fr; } .btns { justify-content:flex-start; } }
+@media print { header, #info, #key { display:none !important; } main { padding:0; } .b { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<header>
+  <label>Text <select id="text"></select></label>
+  <label id="jumpl">Section <select id="jump"></select></label>
+  <label>Style <select id="style"><option value="flat">Flat</option><option value="song">Song</option></select></label>
+  <label>Lines <select id="lines"><option value="rongo">Every second one turned</option><option value="one">All left to right</option></select></label>
+  <label>Size <input id="size" type="range" min="5" max="56" step="0.5"> <output id="sizeo"></output></label>
+  <label id="cmpl">Compare with <select id="cmp"><option value="">nothing</option></select></label>
+  <label id="lsizel">Latin size <input id="lsize" type="range" min="6" max="60" step="0.5"> <output id="lsizeo"></output></label>
+  <button id="least">Smallest readable size</button>
+  <label><input id="gloss" type="checkbox"> Latin under words</label>
+  <label>Translation <select id="lang"></select></label>
+  <label><input id="show" type="checkbox"> Under paragraphs</label>
+  <form id="find" role="search"><input id="q" type="search" placeholder="Search all texts" aria-label="Search all texts, in Globasa or the translation"></form>
+  <button id="keyb" aria-expanded="false" aria-controls="key">Letters</button>
+</header>
+<section id="key" hidden></section>
+<main id="main"></main>
+<section id="info" hidden aria-live="polite"></section>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+<script>
+const D = /*DATA*/null;
+// layout rules of print_script/script_sheet.py (letter heights)
+const LATIN = 1.25, SENTENCE = 1.6, SQUEEZE = .22, MARK_ROOM = .73, KIND = {title: 1.7, heading: 1.3, para: 1, line: 1};
+const GAP = D.gap / 1000, SPACE = D.space / 1000, NS = "http://www.w3.org/2000/svg", EMPH = "\x02", KEEP = "\x03";      // marks before a token: emphasised; a foreign name, in Latin type
+const $ = id => document.getElementById(id);
+const S = Object.assign({text: 0, style: "flat", lines: "rongo", size: 28, gloss: true, lang: "en", show: false, cmp: "", ratio: {}}, load());
+function load() { try { return JSON.parse(localStorage.getItem("corpus_viewer") || "{}"); } catch { return {}; } }
+function save() { try { localStorage.setItem("corpus_viewer", JSON.stringify(S)); } catch {} }
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k.startsWith("on") ? e.addEventListener(k.slice(2), v) : e.setAttribute(k, v);
+  e.append(...kids);
+  return e;
+}
+function sv(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.append(e);
+  return e;
+}
+const plain = s => s.replaceAll(EMPH, "").replaceAll(KEEP, "");
+
+// ---- words ----
+const ctx = document.createElement("canvas").getContext("2d"), widths = new Map();
+function textWidth(s, px) {                      // px wide at size px
+  let w = widths.get(s);
+  if (w === undefined) { ctx.font = "100px 'DejaVu Sans',system-ui,sans-serif"; widths.set(s, w = ctx.measureText(s).width / 100); }
+  return w * px;
+}
+const PART = /((?=[\p{L}-]*\d)(?=[\d-]*\p{L})[\p{L}\d]+(?:-[\p{L}\d]+)*|(?=[\p{L}-]+\d)[\p{L}\d]+(?:-[\p{L}\d]+)*)|(\p{L}+(?:-\p{L}+)*)|(\d[\d.,:]*\d|\d)|(.)/gu;      // ChatGPT-4o | word | number | mark
+function variantOf(kind, emph, px) {
+  if (kind === "title" || kind === "heading") return S.style + "_" + kind;
+  return emph ? S.style + "_emph" : px <= 18 ? S.style + "_small" : S.style;
+}
+// a token -> {g: [[glyph, x]], t: [[latin text, x]], w: width} in letter heights
+function shape(tok, kind, px) {
+  const emph = tok[0] === EMPH, keep = tok.includes(KEEP), s = plain(tok), v = D.V[variantOf(kind, emph, px)], own = D.V[S.style];
+  const o = {s, g: [], t: [], r: [], w: 0, word: "", gloss: false};
+  const latin = x => { o.t.push([x, o.w]); o.w += textWidth(x, LATIN) + GAP; };
+  for (const [all, mixed, word, num] of s.matchAll(PART)) {
+    if (mixed) latin(mixed);
+    else if (word) {
+      const lw = word.toLowerCase(), row = keep ? null : Object.hasOwn(v.w, lw) ? v.w[lw] : Object.hasOwn(own.w, lw) ? own.w[lw] : null;
+      o.word ||= lw;
+      o.gloss ||= !!row || Object.hasOwn(D.reading, lw);
+      if (!row && !keep && word.includes("-")) {    // a compound with a Latin part changes script at the hyphen
+        o.gloss = true;
+        word.split("-").forEach((p, i) => {
+          if (i) { const [g, w] = v.p["-"]; o.g.push([g, o.w + .05]); o.w += w / 1000 + .05 + GAP; }
+          const lp = p.toLowerCase(), r = Object.hasOwn(v.w, lp) ? v.w[lp] : Object.hasOwn(own.w, lp) ? own.w[lp] : null;
+          if (r) { for (let j = 0; j < r.length - 1; j += 2) o.g.push([r[j], o.w + r[j + 1] / 1000]); o.w += r[r.length - 1] / 1000; }
+          else latin(p);
+        });
+        continue;
+      }
+      if (!row) {
+        if (Object.hasOwn(D.reading, lw)) o.r.push([D.reading[lw], o.w]);
+        latin(word);
+        continue;
+      }
+      for (let i = 0; i < row.length - 1; i += 2) o.g.push([row[i], o.w + row[i + 1] / 1000]);
+      o.w += row[row.length - 1] / 1000;
+    } else if (!num && Object.hasOwn(v.p, all)) {
+      const [g, w] = v.p[all];
+      o.g.push([g, o.w + .05]);
+      o.w += w / 1000 + .05 + GAP;
+    } else latin(all);
+  }
+  return o;
+}
+const defined = new Set();
+function use(g, x, parent) {
+  if (!defined.has(g)) { defined.add(g); sv("path", {id: "g" + g, d: D.glyphs[g].map(i => D.paths[i]).join("")}, $("defs")); }
+  sv("use", {href: "#g" + g, x: Math.round(x * 1000)}, parent);
+}
+
+// ---- lines ----
+const glossSize = () => Math.max(10, Math.min(15, S.size * .42));
+// toks = [{tok, u}]; rows = [{first, items: [{x, o, u}]}], x in px
+function breakLines(toks, kind, H, width, gloss) {
+  const rows = [], gs = glossSize();
+  let cur = [], x = kind === "para" ? .9 * H : 0;
+  const flush = items => { rows.push(items); cur = []; x = 0; };
+  const justify = c => {
+    const last = c[c.length - 1], sum = c.slice(0, -1).reduce((a, q) => a + q.sp, 0);
+    const r = sum ? 1 + (width - (last.x + last.w - GAP * H)) / sum : 1;
+    let u = c[0].x;
+    return c.map(q => { const p = {...q, x: u}; u += q.w + q.sp * r; return p; });
+  };
+  for (const {tok, u} of toks) {
+    const o = shape(tok, kind, H);
+    const w = Math.max(o.w * H, gloss && o.gloss ? textWidth(o.s, gs) + 2 : 0);
+    const sp = SPACE * H * (/[.!?…]["”’)]*$/.test(o.s) ? SENTENCE : 1), body = kind === "para" || kind === "line";
+    if (cur.length && x + w > width) {
+      const over = x + w - GAP * H - width, sum = cur.reduce((a, q) => a + q.sp, 0), last = cur[cur.length - 1];
+      const loose = (width - (x - last.sp - GAP * H)) / Math.max(1e-6, sum - last.sp);
+      if (body && cur.length > 1 && over <= SQUEEZE * sum && over / sum < loose) { flush(justify([...cur, {x, o, u, w, sp}])); continue; }
+      flush(body && cur.length > 1 ? justify(cur) : cur);
+    }
+    cur.push({x, o, u, w, sp});
+    x += w + sp;
+  }
+  if (cur.length) flush(cur);
+  return rows;
+}
+// room above / below each line, turned lines; returns {rows, h}
+function setLines(toks, kind, H, width, gloss, rongo) {
+  const rows = breakLines(toks, kind, H, width, gloss), head = kind === "title" || kind === "heading";
+  const side = marks => marks ? MARK_ROOM * H : gloss ? glossSize() * 1.75 : .25 * H;
+  let y = 0, below = 0;
+  const o = rows.map((items, n) => {
+    const turned = rongo && !head && n % 2 === 1;
+    y += below + side(!turned);
+    const r = {items, turned, y};
+    y += H; below = side(turned);
+    return r;
+  });
+  return {rows: o, h: y + below};
+}
+function drawLines(L, H, width, gloss, label) {
+  const svg = sv("svg", {width, height: L.h, role: "img", "aria-label": label}), gs = glossSize(), k = H / 1000;
+  for (const r of L.rows) {
+    const g = sv("g", {transform: r.turned ? `translate(${width} ${r.y + H}) rotate(180)` : `translate(0 ${r.y})`}, svg);
+    r.items.forEach((q, i) => {
+      const w = sv("g", {class: "w", transform: `translate(${q.x.toFixed(2)} 0)`}, g);
+      w.dataset.u = q.u; w.dataset.w = q.o.word;
+      const next = r.items[i + 1];               // the space belongs to the word: the sentence marking has no holes
+      sv("rect", {x: 0, y: -.7 * H, width: next && next.u === q.u ? next.x - q.x + .5 : q.w, height: 1.7 * H + (gloss ? gs * 1.5 : .15 * H)}, w);
+      const s = sv("g", {transform: `scale(${k})`}, w);
+      for (const [id, x] of q.o.g) use(id, x, s);
+      for (const [t, x] of q.o.t) sv("text", {x: x * H, y: H, "font-size": LATIN * H}, w).textContent = t;
+      if (gloss && q.o.gloss) {
+        if (q.o.r.length) for (const [read, x] of q.o.r) {       // the reading of a name kept in Latin type
+          const rs = sv("g", {transform: `translate(${x * H} ${1.32 * H}) scale(${gs * .7 / 1000})`}, w), row = D.V[S.style + "_small"].w[read];
+          for (let j = 0; j < row.length - 1; j += 2) use(row[j], row[j + 1] / 1000, rs);
+        } else sv("text", {class: "gl", x: 0, y: H + gs * 1.2, "font-size": gs}, w).textContent = q.o.s;
+      }
+    });
+  }
+  return svg;
+}
+const toksOf = (t, us) => us.flatMap(u => t.units[u][0].split(" ").map(tok => ({tok, u})));
+
+// ---- page ----
+let watch = null, picked = null;                 // picked = {t, u, w}
+const langName = (() => { let n; try { n = new Intl.DisplayNames(["en"], {type: "language"}); } catch {} return l => { try { return n ? n.of(l) : l; } catch { return l; } }; })();
+// comparison with Latin: two columns of one width, each script at its own size. Sizes move together at the ratio of the smallest comfortable
+// sizes (print_script/compactness.py) until the reader sets another ratio with the Latin slider
+let comparing = false;
+const ratioOf = () => S.ratio[S.cmp] || D.compact.latin[S.cmp] / D.compact.script;
+const face = () => D.compact.face[S.cmp];         // [family, capitals, line pitch in em]
+const latinSize = () => S.size * ratioOf();
+const stacked = () => document.documentElement.clientWidth < 700;
+const glossOn = () => S.gloss && !comparing;
+const pageWidth = () => { const all = document.documentElement.clientWidth - 32; return Math.floor(Math.max(200, Math.min(comparing && !stacked() ? (all - 32) / 2 : all, 45 * S.size))); };
+function addLatin(col, kind, spans) { col.append(el("p", {class: kind}, ...spans.flatMap(([u, s]) => [el("span", {"data-u": u}, s), " "]))); }
+// area of the text as set, without the unfilled ends of lines: running length x line pitch
+function areas(t) {
+  const H = S.size, px = latinSize();
+  let a = 0, b = 0;
+  ctx.font = `100px "${face()[0]}"`;
+  for (const [kind, us] of t.blocks) for (const u of us) for (const tok of t.units[u][0].split(" ")) {
+    const o = shape(tok, "line", H);
+    a += o.w + SPACE * (/[.!?…]["”’)]*$/.test(o.s) ? SENTENCE : 1);
+    b += ctx.measureText((face()[1] ? o.s.toUpperCase() : o.s) + " ").width / 100;
+  }
+  return [a * H * H * (1 + MARK_ROOM + .25), b * px * px * face()[2]];
+}
+const num = x => String(Math.round(x * 10) / 10);
+function showSizes() {
+  $("sizeo").value = num(S.size) + " px";
+  $("lsizel").hidden = !S.cmp;
+  if (S.cmp) { $("lsize").value = latinSize(); $("lsizeo").value = num(latinSize()) + " px"; }
+}
+
+function lazy(host, h, make) {                   // drawn when it comes near the window
+  host.style.height = h + "px";
+  host._make = () => { host._make = null; host.append(make()); };
+  watch.observe(host);
+}
+function reset() {
+  if (watch) watch.disconnect();
+  watch = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { watch.unobserve(e.target); if (e.target._make) { e.target._make(); mark(); } } }, {rootMargin: "900px"});
+  $("main").replaceChildren();
+  $("main").style.maxWidth = pageWidth() + 32 + "px";
+}
+function trText(t, us) { return us.map(u => t.units[u][1][S.lang]).filter(Boolean).join(" "); }
+function addBlock(main, t, kind, toks, us) {
+  const H = S.size * KIND[kind], W = pageWidth(), L = setLines(toks, kind, H, W, glossOn(), S.lines === "rongo");
+  const host = el("div", {class: "b " + kind, "data-b": us.join(" ")});
+  lazy(host, L.h, () => drawLines(L, H, W, glossOn(), toks.map(q => plain(q.tok)).join(" ")));
+  main.append(host);
+  const tr = S.show && !comparing && trText(t, us);
+  if (tr) main.append(el("p", {class: "tr", lang: S.lang}, tr));
+}
+function render(goto) {
+  $("q").value = "";
+  comparing = !!S.cmp;
+  showSizes();
+  reset();
+  const t = D.texts[S.text], top_ = $("main");
+  let main = top_, latin = null;
+  const have = t.units.some(u => u[1][S.lang]);
+  if (comparing) {
+    const [a, b] = areas(t), own = S.ratio[S.cmp];
+    top_.style.maxWidth = (stacked() ? pageWidth() : 2 * pageWidth() + 32) + 32 + "px";
+    top_.append(el("p", {class: "note"}, `At these sizes the print script needs ${Math.round(100 * a / b)}% of the space of Latin for this text. ` + (own ? "Latin size set by you." : `Sizes in proportion to the smallest a simulated reader finds comfortable: script ${num(D.compact.script)} px letters, ${S.cmp} ${num(D.compact.latin[S.cmp])} px.`)));
+    main = el("div"); latin = el("div", {class: "lat", style: `font-family:"${face()[0]}",serif;font-size:${latinSize()}px;line-height:${face()[2]};text-transform:${face()[1] ? "uppercase" : "none"}`});
+    main.append(el("h3", {}, `Print script (${D.set.split("_")[0]}), letters ${num(S.size)} px high`));
+    latin.append(el("h3", {style: "font-family:system-ui,sans-serif;text-transform:none"}, `${S.cmp}, ${num(latinSize())} px`));
+    top_.append(el("div", {class: "cols", style: stacked() ? "" : "grid-template-columns:1fr 1fr"}, main, latin));
+    if (t.blocks[0][0] !== "title") addLatin(latin, "title", [[-1, t.name]]);
+    for (const [kind, us] of t.blocks) addLatin(latin, kind, us.map(u => [u, plain(t.units[u][0])]));
+  }
+  if (t.blocks[0][0] !== "title") addBlock(main, t, "title", t.name.split(" ").map(tok => ({tok, u: -1})), []);
+  if (!comparing) main.append(el("p", {class: "note"}, `${t.name} · ${t.units.length} sentences · ${t.src} · click a word for its meaning and translation${have ? "" : ` · no ${langName(S.lang)} translation of this text`}`));
+  for (const [kind, us] of t.blocks) addBlock(main, t, kind, toksOf(t, us), us);
+  const heads = t.blocks.filter(b => b[0] === "heading");
+  $("jumpl").hidden = !heads.length;
+  $("jump").replaceChildren(...heads.map(b => new Option(plain(t.units[b[1][0]][0]), b[1][0])));
+  if (goto !== undefined) scrollToUnit(goto); else scrollTo(0, 0);
+  mark();
+}
+function scrollToUnit(u) {
+  const b = [...document.querySelectorAll(".b")].find(e => e.dataset.b.split(" ").includes(String(u)));
+  if (!b) return;
+  if (b._make) b._make();
+  const w = b.querySelector(`.w[data-u="${u}"]`) || b;
+  scrollTo(0, scrollY + w.getBoundingClientRect().top - document.querySelector("header").offsetHeight - 70);
+}
+// first sentence in view, kept in place when the layout changes
+function here() {
+  const top = document.querySelector("header").getBoundingClientRect().bottom;
+  const w = [...document.querySelectorAll("#main .b .w")].find(e => e.dataset.u >= 0 && e.getBoundingClientRect().top > top - 5);
+  return w && scrollY > 80 ? +w.dataset.u : undefined;
+}
+
+// ---- search ----
+let lastQuery = null;
+function search(q, whole) {
+  lastQuery = {q, whole};
+  comparing = false;
+  reset(); close_();
+  $("q").value = q;
+  $("jumpl").hidden = true;
+  const main = $("main"), low = q.toLowerCase(), hits = [];
+  const re = whole && new RegExp(`(?<![\\p{L}-])${low.replace(/[^\p{L}-]/gu, "")}(?![\\p{L}-])`, "iu");
+  D.texts.forEach((t, ti) => t.units.forEach(([g, tr], u) => {
+    const s = plain(g);
+    if (whole ? re.test(s) : s.toLowerCase().includes(low) || (tr[S.lang] || "").toLowerCase().includes(low)) hits.push([ti, u]);
+  }));
+  main.append(el("p", {class: "note"}, `${hits.length} sentences with ${whole ? "the word " : ""}“${q}” `, el("button", {onclick: () => render()}, "Back to the text")));
+  let n = 0;
+  const more = el("button", {onclick: add}, "Show more");
+  main.append(more);
+  function add() {
+    for (const [ti, u] of hits.slice(n, n + 60)) {
+      const t = D.texts[ti], H = Math.min(S.size, 24), W = pageWidth(), toks = toksOf(t, [u]), L = setLines(toks, "line", H, W, S.gloss, S.lines === "rongo");
+      const host = el("div"), box = el("div", {class: "hit", "data-t": ti}, host);
+      lazy(host, L.h, () => drawLines(L, H, W, S.gloss, plain(t.units[u][0])));
+      if (!S.gloss) box.append(el("p", {}, plain(t.units[u][0])));
+      if (t.units[u][1][S.lang]) box.append(el("p", {class: "tr"}, t.units[u][1][S.lang]));
+      box.append(el("p", {class: "where"}, t.name + " ", el("button", {onclick: () => { S.text = ti; $("text").value = ti; save(); render(u); pick(ti, u, ""); }}, "Open in the text")));
+      more.before(box);
+    }
+    n += 60;
+    more.hidden = n >= hits.length;
+  }
+  add();
+  scrollTo(0, 0);
+}
+
+// ---- word and sentence ----
+const glossOf = w => (Object.hasOwn(D.gloss, w) && (D.gloss[w][S.lang] || D.gloss[w].en)) || "";
+function single(w, H) {                          // one word on its own
+  const o = shape(w, "line", H), W = Math.ceil(o.w * H) + 2;
+  return drawLines({rows: [{items: [{x: 1, o, u: -1, w: o.w * H}], turned: false, y: .75 * H}], h: 1.9 * H}, H, W, false, w);
+}
+function mark() {
+  const inHits = !!lastQuery && !!document.querySelector(".hit");
+  document.querySelectorAll(".w.s,.w.p,.lat .s").forEach(e => e.classList.remove("s", "p"));
+  if (!picked) return;
+  const scope = inHits ? document.querySelectorAll(`.hit[data-t="${picked.t}"]`) : picked.t === S.text ? [$("main")] : [];
+  for (const s of scope) for (const e of s.querySelectorAll(`.w[data-u="${picked.u}"], .lat [data-u="${picked.u}"]`)) {
+    e.classList.add("s");
+    if (picked.w && e.dataset.w === picked.w) e.classList.add("p");
+  }
+}
+function pick(t, u, w) {
+  picked = {t, u, w};
+  const [g, tr] = D.texts[t].units[u], box = $("info"), inn = el("div", {class: "in"}), left = el("div"), mid = el("div");
+  if (w) {
+    left.append(single(w, 40));
+    const parts = Object.hasOwn(D.gloss, w) && D.gloss[w].parts;
+    mid.append(el("p", {}, el("b", {}, w), glossOf(w) ? "  " + glossOf(w) : parts ? "" : "  not in the word list"));
+    if (parts) for (const p of parts) mid.append(el("p", {}, `${p}  ${glossOf(p)}`));
+  }
+  mid.append(el("p", {lang: "x-globasa"}, plain(g)));
+  mid.append(el("p", {class: "tr"}, tr[S.lang] || `No ${langName(S.lang)} translation`));
+  const n = D.texts[t].units.length, go = d => { const v = u + d; if (v >= 0 && v < n) { if (lastQuery && document.querySelector(".hit")) { S.text = t; $("text").value = t; render(v); } pick(t, v, ""); scrollToUnit(v); } };
+  const btns = el("div", {class: "btns"});
+  if (w) btns.append(el("button", {onclick: () => search(w, true)}, "All occurrences"));
+  btns.append(el("button", {onclick: () => go(-1), "aria-label": "Previous sentence"}, "←"), el("button", {onclick: () => go(1), "aria-label": "Next sentence"}, "→"), el("button", {onclick: close_}, "Close"));
+  inn.append(left, mid, btns);
+  box.replaceChildren(inn);
+  box.hidden = false;
+  mark();
+}
+function close_() { picked = null; $("info").hidden = true; mark(); }
+$("main").addEventListener("click", e => {
+  const w = e.target.closest(".w, .lat [data-u]");
+  if (!w || w.dataset.u < 0) return;
+  const hit = w.closest(".hit");
+  pick(hit ? +hit.dataset.t : S.text, +w.dataset.u, w.dataset.w || "");
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") close_(); });
+
+// ---- controls ----
+function drawKey() {
+  const names = {onsets: "First consonants, with a (a has no sign)", vowels: "Vowel signs; the bar means no vowel", medials: "Second consonants r, l, y, w", codas: "Final consonants -n -l -r -m -s", stacks: "Second consonant above a final one"};
+  $("key").replaceChildren(...Object.entries(D.key).flatMap(([k, ws]) => [el("h2", {}, names[k]), el("div", {class: "row"}, ...ws.map(w => el("figure", {}, single(w, 30), w)))]));
+}
+function redraw() {
+  if (lastQuery && document.querySelector(".hit, #main > .note button")) { const {q, whole} = lastQuery; search(q, whole); }
+  else { const u = here(); render(u); }
+  if (!$("key").hidden) drawKey();
+}
+const words = t => t.units.reduce((a, u) => a + u[0].split(" ").length, 0);
+$("text").append(...D.texts.map((t, i) => new Option(`${t.name} (${words(t)} words)`, i)));
+const langs = new Map();
+for (const t of D.texts) for (const u of t.units) for (const l in u[1]) langs.set(l, (langs.get(l) || 0) + 1);
+$("lang").append(...[...langs].sort((a, b) => b[1] - a[1]).map(([l]) => new Option(langName(l), l)));
+if (!D.texts[S.text]) S.text = 0;
+if (!langs.has(S.lang)) S.lang = "en";
+for (const id of ["text", "style", "lines", "size", "lang"]) $(id).value = S[id];
+for (const id of ["gloss", "show"]) $(id).checked = S[id];
+if (D.compact) $("cmp").append(...Object.keys(D.compact.latin).map(f => new Option(f, f)));
+else { $("cmpl").hidden = $("least").hidden = true; }
+if (!D.compact || !D.compact.latin[S.cmp]) S.cmp = "";
+$("cmp").value = S.cmp;
+$("cmp").onchange = e => { S.cmp = e.target.value; save(); lastQuery = null; render(here()); };
+$("lsize").oninput = e => { S.ratio[S.cmp] = +e.target.value / S.size; showSizes(); clearTimeout(timer); timer = setTimeout(() => { save(); redraw(); }, 80); };
+// both scripts at the smallest comfortable size of the simulated reader (Latin: the chosen typeface); drops the reader's own ratio
+$("least").onclick = () => { S.size = Math.round(D.compact.script * 2) / 2; S.ratio = {}; if (!S.cmp) S.cmp = "Noto Serif" in D.compact.latin ? "Noto Serif" : Object.keys(D.compact.latin)[0]; $("cmp").value = S.cmp; $("size").value = S.size; save(); lastQuery = null; render(here()); };
+$("text").onchange = e => { S.text = +e.target.value; lastQuery = null; save(); close_(); render(); };
+$("jump").onchange = e => scrollToUnit(+e.target.value);
+for (const id of ["style", "lines", "lang"]) $(id).onchange = e => { S[id] = e.target.value; save(); redraw(); if (picked) pick(picked.t, picked.u, picked.w); };
+for (const id of ["gloss", "show"]) $(id).onchange = e => { S[id] = e.target.checked; save(); redraw(); };
+let timer;
+$("size").oninput = e => { S.size = +e.target.value; showSizes(); clearTimeout(timer); timer = setTimeout(() => { save(); redraw(); }, 80); };
+$("find").onsubmit = e => { e.preventDefault(); const q = $("q").value.trim(); if (q) search(q, false); else { lastQuery = null; render(); } };
+$("keyb").onclick = () => { const k = $("key"); k.hidden = !k.hidden; $("keyb").setAttribute("aria-expanded", !k.hidden); if (!k.hidden) { drawKey(); scrollTo(0, 0); } };
+let wide = pageWidth();
+addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(() => { if (pageWidth() !== wide) { wide = pageWidth(); redraw(); } }, 120); });
+render();
+</script>
+</body>
+</html>

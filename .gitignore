@@ -74,4 +74,6 @@ print_script/cache
 # print-script run history and review page (print_script/snapshot.py)
 print_script/out/history/
 print_script/out/review.html
+# corpus viewer: holds texts under copyright (corpus_viewer.py)
+print_script/out/corpus_viewer*.html
 print_script/out/.snapshot
