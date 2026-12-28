@@ -81,7 +81,54 @@ def medial_candidates():
          "bow-l": ("bow-l", [cv(lambda t: (.85 - .7 * math.sin(math.pi * t), t))], 1), "bow-r": ("bow-r", [cv(lambda t: (.15 + .7 * math.sin(math.pi * t), t))], 1),
          "wave": ("wave", [cv(lambda t: (t, .5 - .3 * math.sin(2 * math.pi * t)))], 1),
          "zig": ("zig", [[(0, 0), (1, 0), (0, 1), (1, 1)]], 3)}
-    return {k: (a, [[tuple(map(float, p)) for p in l] for l in ls], n) for k, (a, ls, n) in c.items()}
+    c = {k: (a, [[tuple(map(float, p)) for p in l] for l in ls], n) for k, (a, ls, n) in c.items()}
+    if os.environ.get("MED_POOL") == "wide":
+        c = wide_pool(c)
+    if os.environ.get("MED_ONLY"):                    # a few signs only (finalists)
+        c = {k: c[k] for k in os.environ["MED_ONLY"].split(",")}
+    return c
+
+
+def wide_pool(c):
+    """The hand-drawn signs + every clean one- or two-stroke shape of the letter frame (quad_frame; three strokes only when very clean), named by
+    its code. OWN[name] = {sound: share of the sign's pieces that its own onset has}; TAKEN = the onset shapes of other sounds."""
+    os.environ["FRAME"] = "quads"
+    import letter_beauty as LB
+    import quad_frame as Q
+    ids = lambda code: frozenset(Q.IDX[f + "]"] for f in code.rstrip("~").split("]") if f)
+    on = {k: ids(v) for k, v in json.load(open(f"{HERE}/out/tejameskri_v3_qap_{os.environ.get('ONSETS', 'y1g2')}_c.json"))["assignment"].items()}
+    c = dict(c, slashes=("slashes", [[(0., 1.), (.45, 0.)], [(.55, 1.), (1., 0.)]], 2), backslashes=("backslashes", [[(0., 0.), (.45, 1.)], [(.55, 0.), (1., 1.)]], 2),
+             pair=("pair", [[(.15, 0.), (.15, 1.)], [(.85, 0.), (.85, 1.)]], 2))
+    seen = set()
+    norm = lambda ls: frozenset(frozenset((round(x, 2), round(y, 2)) for x, y in l) for l in ls)
+    for k, (a, ls, n) in c.items():
+        seen.add(norm(ls))
+    for code in json.load(open(f"{HERE}/out/feature_code_quad_t12p.json"))["letters"] + json.load(open(f"{HERE}/out/feature_code_quad_t1.json"))["letters"]:
+        i = ids(code)
+        seg = LB._merge(i)
+        w = LB.cost(i, .6)[0]
+        name = code.rstrip("~")
+        mine = i in [on[v] for v in "rlyw"]               # the sound's own letter in small is always a candidate
+        if name in c or not mine and (len(seg) > 3 or w > (1.2 if len(seg) < 3 else float(os.environ.get("AWK3", .7)))):
+            continue
+        x0, y0 = min(min(a[0], b[0]) for a, b in seg), min(min(a[1], b[1]) for a, b in seg)
+        x1, y1 = max(max(a[0], b[0]) for a, b in seg), max(max(a[1], b[1]) for a, b in seg)
+        if x1 - x0 < .5 and y1 - y0 < .5:
+            continue
+        ls = [[tuple(map(float, a)), tuple(map(float, b))] for a, b in seg]
+        ls = [[(x + (1 - x0 - x1) / 2, y) for x, y in l] for l in ls]          # centred: shifted copies are one shape
+        if (key := norm([[(x, y - y0) for x, y in l] for l in ls])) in seen and not mine:
+            continue
+        seen.add(key)
+        c[name] = (name, ls, len(seg))
+        AWK[name] = w
+        OWN[name] = {v: len(i & on[v]) / len(i) for v in "rlyw"}
+        if any(i == o for v, o in on.items()):
+            TAKEN[name] = {v for v, o in on.items() if i == o}
+    return c
+
+
+OWN, TAKEN, AWK = {}, {}, {}
 
 
 def contexts(kind, dump):
@@ -99,6 +146,7 @@ def contexts(kind, dump):
             b = g["med_box"]
             rest = [l for l in g["lines"] if not inside(l, b)]
             assert len(rest) < len(g["lines"])
+            rest = [l for l in rest if not (len(l) > 2 and all(p == l[0] for p in l))]      # vowel dots: the same for every candidate; the Rust reader has none
             out.append((n, rest, lambda ls, b=b: [[(b[0] + x * b[2], b[1] + y * b[3]) for x, y in l] for l in ls]))
         return out
     use = Counter()
@@ -233,26 +281,31 @@ def search(kind, files):
         now = {"r": "bar", "l": "rise", "y": "vee", "w": "ring"}
         taken = {"stroke", "bar", "dot", "cup", "arch", "tee-up", "ex", "plus", "caret", "ring", "gamma", "seven", "jay", "zig"}
         own = {"w": {"jay"}, "y": {"zig"}}
-        pool = lambda v, extra=frozenset(): idx(lambda k, n: k not in taken - own.get(v, set()) - extra)
+        if os.environ.get("MED_POOL") == "wide":       # with the vowel signs of 2026-12-28: u = two bars, the tick (tee-up) is free again
+            taken = taken - {"tee-up"} | {"bars"}
+            now = {"r": "tee", "l": "rise-wide", "y": "vee", "w": "ring"}
+        pool = lambda v, extra=frozenset(): idx(lambda k, n: k not in taken - own.get(v, set()) - extra and not TAKEN.get(n, {v}) - {v})
         runs = {"pool rule": [pool(v) for v in vals[1:]], "pool rule, single strokes": [[i for i in pool(v) if strokes[i] == 1 or v == "w" and kinds[i] == "jay"] for v in vals[1:]],
                 "pool rule but bar and ring allowed (as now)": [pool(v, {"bar", "ring"}) for v in vals[1:]]}
         res = {"r": ("rise", "ex"), "l": ("fall", "left"), "y": ("zig", "right"), "w": ("jay", "seven")}      # strokes shared with the onset (tie-breaker)
     freq = {"i": .2, "e": .23, "o": .15, "u": .11, "zero": .02} if kind == "vowels" else {"r": .47, "l": .22, "y": .18, "w": .13}
     lam, look, rw = float(os.environ.get("STROKE_P", .004)), float(os.environ.get("INK_P", .02)), float(os.environ.get("RES_P", .004))
 
+    unlike = lambda v, k: 1 - OWN[names[k]][v] + 2 * AWK[names[k]] if names[k] in OWN else float(kinds[k] not in res.get(v, (kinds[k],)))
+
     def terms(a):
         a = [0] + list(a)
         mis = sum(W[i, j] * L[a[i], a[j]] for i, j in itertools.combinations(range(len(a)), 2))
         s = sum(freq[v] * strokes[k] for v, k in zip(vals[1:], a[1:]))
         ar = area[[k for v, k in zip(vals[1:], a[1:]) if v != "zero"]]
-        r = sum(kinds[k] not in res.get(v, (kinds[k],)) for v, k in zip(vals[1:], a[1:]))
+        r = sum(unlike(v, k) for v, k in zip(vals[1:], a[1:]))
         return mis, s, float(ar.std() / ar.mean()), r
 
     def show(tag, a):
         m, s, k, r = terms(a)
         prs = sorted(((W[i, j] * L[([0] + list(a))[i], ([0] + list(a))[j]], L[([0] + list(a))[i], ([0] + list(a))[j]], f"{vals[i]}/{vals[j]}")
                       for i, j in itertools.combinations(range(len(vals)), 2)), reverse=True)[:3]
-        print(f"  {tag:3s} cost {m + lam * s + look * k + rw * r:.4f} = confusion {m:.4f}, strokes {s:.2f}, ink spread {k:.2f}, unlike onset {r} | "
+        print(f"  {tag:3s} cost {m + lam * s + look * k + rw * r:.4f} = confusion {m:.4f}, strokes {s:.2f}, ink spread {k:.2f}, unlike onset / awkward {r:.1f} | "
               + " ".join(f"{v}={names[i]}" for v, i in zip(vals[1:], a)) + " | worst " + ", ".join(f"{p} {l:.2f}" for _, l, p in prs)
               + " | per measure " + " ".join(f"{sum(W[i, j] * l[([0] + list(a))[i], ([0] + list(a))[j]] for i, j in itertools.combinations(range(len(vals)), 2)):.4f}" for l in Ls))
 
@@ -276,19 +329,43 @@ def search(kind, files):
                 if any(kinds[k] == kinds[x] for x in a):
                     continue
                 e = W[0, d + 1] * L[0, k] + sum(W[i + 1, d + 1] * L[x, k] for i, x in enumerate(a)) + lam * freq[vals[d + 1]] * strokes[k] \
-                    + rw * (kinds[k] not in res.get(vals[d + 1], (kinds[k],)))
+                    + rw * unlike(vals[d + 1], k)
                 opts.append((c + e, k))
             for e, k in sorted(opts):
                 rec(d + 1, a + (k,), e)
 
-        rec(0, (), 0.)
+        if kind == "medials":
+            # exact and vectorised: only none/x, r/l, r/w and y/w compete, so for every (r, w) the best l and y follow independently
+            assert W[2, 3] == W[2, 4] == W[1, 3] == 0
+            one = [np.array([W[0, d + 1] * L[0, k] + lam * freq[vals[d + 1]] * strokes[k] + rw * unlike(vals[d + 1], k) for k in C[d]]) for d in range(4)]
+            pair = lambda x, y: W[x + 1, y + 1] * L[np.ix_(C[x], C[y])]
+            ql, qy = one[1][None] + pair(0, 1), one[2][:, None] + pair(2, 3)              # [r, l], [y, w]
+            bl, by = np.argsort(ql, 1)[:, :12], np.argsort(qy, 0)[:12]
+            base = one[0][:, None] + one[3][None] + pair(0, 3) + ql.min(1)[:, None] + qy.min(0)[None]
+            for f in np.argsort(base, axis=None)[:3000]:
+                ir, iw = np.unravel_index(f, base.shape)
+                for il, iy in itertools.product(bl[ir], by[:, iw]):
+                    a = (C[0][ir], C[1][il], C[2][iy], C[3][iw])
+                    if len({kinds[k] for k in a}) < 4:
+                        continue
+                    t = base[ir, iw] - ql[ir].min() - qy[:, iw].min() + ql[ir, il] + qy[iy, iw]
+                    if len(heap) < 4000:
+                        heapq.heappush(heap, (-t, a))
+                    elif t < -heap[0][0]:
+                        heapq.heapreplace(heap, (-t, a))
+            def full(a):
+                m, s_, k_, r_ = terms(a)
+                return m + lam * s_ + look * k_ + rw * r_
+            heap = [(-full(a), a) for _, a in heap]
+        else:
+            rec(0, (), 0.)
         seen = set()
         for t, a in sorted(heap, reverse=True):       # the best of every combination of kinds
             kk = tuple(kinds[i] for i in a)
-            if lab.startswith("same") or kk[:4] not in {x[:4] for x in seen}:
+            if lab.startswith("same") or all(sum(p != q for p, q in zip(kk[:4], x[:4])) >= (2 if kind == "medials" else 1) for x in seen):
                 seen.add(kk)
                 show(str(len(seen)) if not lab.startswith("same") else "", a)
-                if len(seen) >= 7 or (lab.startswith("same") and t < sorted(heap, reverse=True)[5][0]):
+                if len(seen) >= int(os.environ.get("SHOW", 8)) or (lab.startswith("same") and t < sorted(heap, reverse=True)[5][0]):
                     break
 
 
