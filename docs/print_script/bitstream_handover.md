@@ -967,3 +967,49 @@ Blocks with a medial and a coda are 1.1% of all blocks (syon, swal, nyan, nyor .
 ### Typography, round 3: page (2026-12-28)
 `typography.py` now typesets the dump: headings and emphasised words in the other style (flat <-> song; HEAD=, EMPH=word,word for a sample), weights title / heading / emphasis .96 / 1.06 / 1.3 (Song on a flat page), .88 / .95 / 1.1 (flat on a Song page), small copy 1.1 (`small_blocks`, SMALL_W). `script_sheet.py`: word space x 1.6 after . ! ? (SENTENCE; no capitals mark the start); justified lines may also close their spaces by up to 22% to take one more word (SQUEEZE), stretched in proportion; room for vowel signs .73 letter heights (MARK_ROOM), so sign-to-sign and foot-to-foot lines stand about .4 apart. Pages out/interim/script_{flat,song}_page_2026-12-28.png.
 - Not scored by the reader; weights set by eye. Emphasis is not yet read from the text (the Markdown marks are dropped in saccade_info).
+
+### Corpus viewer (2026-12-28, uncommitted)
+`corpus_viewer.py` (50 s) + `corpus_viewer_template.html` -> `out/corpus_viewer.html`: all 35 texts of Doxo_passages_extended.tmx, set y1g2 + v7m3, flat and Song. The page breaks lines itself with the rules of script_sheet.py (constants copied: change both). Glyphs, weights and spacing come from typography.py, spaced over the whole corpus. Git-ignored: holds copyrighted texts.
+- Brand names and names not adapted to Globasa phonology stay in Latin (user; BRANDS, NAMES, FULL = whole names). Digits and letters with diacritics have no sign: Latin type.
+- typography.refine drops the signs of blocks missing from the dump's glyph table without a word: corpus_viewer.py adds them first.
+- Checked under node 24 + jsdom (sense_vetter_web/node_modules): every text, 2 styles, 2 sizes, search and buttons. Not yet run in a real browser.
+
+### Compactness against Latin (2026-12-28, uncommitted)
+`compactness.py` (50 s, after corpus_viewer.py) -> `out/compactness.json`, read by the next corpus_viewer.py run ("Compare with", "Smallest readable size"). Observer of script_sizes.py, errors per word, glyphs weighted by corpus frequency, 25 letters against 257 blocks; target .073 misreads per word = DejaVu Sans 16 px/em. 3,421 sentences, 28,715 words.
+- **y1g2: 11.2 px letter height.** Space against Latin at its own smallest size, usual pitch / equal white between lines: DejaVu Sans 16.0 px 71 / 70%, Noto Sans 16.2 75 / 72, Arial 16.9 73 / 75, Carlito 17.5 75 / 81, Georgia 17.2 70 / 70, Noto Serif 15.6 79 / 75, Times 18.7 65 / 69. Line length 62-71%.
+- Real pages save less: short paragraphs end in part-filled lines and keep their gaps (title, heading and first 7 paragraphs of Vanege, 495 px columns: 82% of DejaVu, 88% of Noto Serif).
+- Saccades per 100 words (2 seeds): y1g2 59.6 / 55.1 at 10 / 12 px; Latin 89.5 / 86.9 at 15.4 / 16.7 px/em.
+- The saccade reader cannot set the size: y1g2 at 7 px still reads .82 of fixated words right, Latin at 16 px/em .74. runs/sac2.sh now takes SECTIONS and SAC_LATIN.
+- Model only: no human has read y1g2 at these sizes; the observer knows all shapes perfectly. Turned lines not tested apart. Latin sizes inside the script text (names) are 1.25 letter heights, below Latin's own smallest size.
+
+### All caps (2026-12-28, user: "What about a comparison with all caps?")
+compactness.py measures capitals too (viewer: "Compare with", "..., capitals"). Capitals stay comfortable at 12.2-14.2 px/em (cap height about 9 px), without descenders.
+- **y1g2 takes MORE space than capitals**: 108-128% (equal white between lines, caps pitch .92-1.06 em); 84-108% if capitals keep 1.2 em lines; 99-116% with equal white and 5% letterspacing. Line length still 64-75% of capitals; the lines are 22 px against 12.6-13.5 px.
+- Not measured: reading speed of capitals (the saccade reader has lowercase only); crowding is not in the pixel observer, which judges single glyphs.
+- **What sets y1g2's size: i (two dots) against no vowel (short bar), about two thirds of all misreads at 11.2 px.** Were that pair perfectly distinct, the limit would be about 10.0 px, area x .80 = about 87-103% of capitals, 52-63% of lowercase (upper bound; next pairs: e against u / no vowel / i). Not changed: the signs are a user decision.
+
+### Shavian principles, estimated (2026-12-28; a proposal, nothing decided or built)
+Geometry and pixel observer of compactness.py (equal white between lines); saccades NOT scored.
+- The letters without their signs stay comfortable down to about 7.7 px; the vowel signs need 11.2 px. The sign zone is .54 of the 1.62 letter heights of ink per line; 140 of 231 blocks per 100 words carry a sign.
+- Vowels as short letters in the line (a stays unwritten): at 11.2 px 87-99% of today's area (sign .25-.55 H wide), at 10 px 72-82%, at 9 px 60-68%. The line gets longer (about +34% at .35 H), so saccades probably rise: must be scored. The small sizes assume inline signs that legible.
+- Tall / deep letters: line height +15% (.3 H each way) or +26% (.5 H) with the signs kept; .99 / 1.19 of today's even with inline vowels.
+- Voicing pairs by rotation: clash with the turned lines (a turned letter would be its partner).
+- One-block signs for the 20 commonest longer words: line -4.6% (50 words -8.4%); against the decision "no arbitrary word signs" (2026-12-08).
+
+### Lowercase Latin principles, estimated (2026-12-28; a proposal, nothing decided)
+- Zone above: 61% of the blocks carry a sign there; Latin lowercase letters with an ascender or descender: 29%.
+- Word outline (corpus words, 8.91 bits): Latin ascender / x / descender pattern tells 6.06 bits, y1g2 signs + codas 6.97.
+- Widths: mean onset ink width .684 H; the same widths with the commonest letters narrowest .625 (line about -4.8%). Wide although common: null onset ring .81, m .83, l .81, n .81; narrow although rare: j, p, z .51. Ring alone at .55: line about -1.9%. All onsets 10% narrower: -5.6%. Not checked: legibility and crowding of narrower forms.
+
+### Narrower common letters and refined vowel signs (2026-12-28; candidates, the user has not chosen)
+- **Vowel signs**: `sign_search_px.py` (1 min; tables cached) puts every candidate sign in every real block and counts misread blocks per word with the pixel observer of compactness.py; `FINE=1` = the present kinds in finer steps -> out/sign_px_fine.json; `runs/px_sets.py` writes the finalists as out/sign_set_{p0..p5,f1..f4}.json. Two dots count as one kind however they stand. (sign_search.py gave "no vowel" next to no weight and so missed i against no vowel.)
+- **f1** = the kinds of v7m3, new sizes and heights: i dots r .11 / .155 raised .20; e cup .47 x .24; o dot r .20; u bars .47 wide, .26 apart; no vowel bar .47 (was .36) raised .08.
+- Saccades at 9 px, 2 seeds, vs v7m3: p0 (present heights) -.3%, f4 (same, finer) +1.2, p1 -3.5, p2 -2.6, p3 -.1, f1 -5.0, f2 -2.8, f3 -2.5; other kinds p4 (i tick, zero slanted dots) +6.2, p5 +13.2. The heights, not the sizes, bring the gain; other kinds look good to the pixel observer and are slower.
+- **Letters**: `runs/search_width.sh WIDTH_W TAG` = the search behind y1g2 (AES_W .03, ANC_W .2, SEED 37, 6.5 min, 1 thread) from y1g2; y1g2 had WIDTH_W .01. Narrow null ring: NULL_W=.6 in quad_to_qap.py (likeness to the nearest letter .04, as the wide one). 9 px, 2 seeds, vs y1g2, signs v7m3: narrow ring alone -.1, w04 -.4, w04 + ring -1.6, **w10 + ring -4.0**, w25 + ring -2.1. No hard rule broken (EVAL_FROM).
+- w10 has y = [ab][bc][bg][cd]~, the awkward y replaced by the user's choice of y1. w10y = w10 with y1g2's y; **w10b** = w10y with j = [ab][bc][ce][de][ef][eg][gh][hi]~ (awkwardness 1.35, was 2.65). Changed against y1g2: h, j, x, c, w, z and the ring.
+- **6 seeds, vs y1g2 + v7m3** (59.2 / 65.9 at 9 px, 55.0 / 60.4 at 11 px), 9 / 11 px: f1 alone -5.2 / -4.0; w10 + ring alone -3.7 / -4.0; w10 + f1 **-9.5 / -8.5**; w10y + f1 -7.9 / -5.9; **w10b + f1 -8.8 (-9.6..-7.9) / -6.2 (-7.1..-5.2)**. Files out/saccade_info_cf{9,11}_{set}_{signs}.json.
+- **Smallest comfortable size**: 8.7 px with f1 (11.2 before); the letters change it by nothing, they shorten the line by 4%. w10b + f1: area -42% (usual pitch) / -37% (equal white) against y1g2 + v7m3; 37-46% / 41-51% of Latin lowercase, 62-74% / 67-79% of capitals. The observer knows every shape perfectly; no human has read this.
+- Pages: out/corpus_viewer_w10b.html (git-ignored), out/interim/compare_width_signs_2026-12-28.png, script_w10b_f1_2026-12-28.png. To measure another set: SIGN_SET=... ONLY=flat_small corpus_viewer.py page.html TAG, then SCRIPT_ONLY=1 compactness.py page.html out.json.
+- Open: f1 and w10b were found and scored on the same corpus; the final choice among w10 / w10b; the signs were searched with y1g2's letters.
+- **Adopted (user, 2026-12-28 evening): w10b + f1 is the base**, default in runs/sac2.sh and corpus_viewer.py; out/compactness.json is now its own (y1g2: out/compactness_y1g2.json). SIGN_SET=$PWD/out/sign_set_v7m3.json + tag _y1g2_c = the base before.
+- **Next**: thin letters (see DECISIONS.md): thin forms for the pool of code_assign.py need widths and a likeness table (quad_hard_likeness.py) first; k's cross with shorter arms is the easiest, t gains most.
