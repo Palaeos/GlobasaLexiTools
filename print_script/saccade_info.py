@@ -155,7 +155,7 @@ N_SIZES = 9                                        # size points of the other sc
 M_GRID = np.geomspace(1, 300, 14)                  # noise multipliers (far periphery must reach chance)
 H_LADDER = [int(v) for v in os.environ.get("LADDER", "16,14,13,12,11,10,9").split(",")]   # letter heights, px
 LAT_LADDER = [24, 20, 18, 16, 14, 12]              # Latin px per em
-BEARINGS = [0., .03, .06, .1, .15]                 # extra side bearing per glyph, em (derivative)
+BEARINGS = [float(x) for x in os.environ.get("BEARINGS", "0,.03,.06,.1,.15").split(",")]                 # extra side bearing per glyph, em (derivative)
 EM_PER_H, ASPECT, RWF = .78, .75, 5 / 9
 LATIN_PITCH = 1.2
 rng = np.random.default_rng(11)
@@ -201,13 +201,15 @@ if SIGNS:
 # medial is 1 + SIDE_MED_W letter widths wide. Signs in the slot's unit box (x over the slot, y over its height):
 # r rising tick, l falling tick (l/r: 1 minimal pair), y chevron vs w ring (the heaviest medial pair: open vs closed).
 SIDE_MED_W = float(os.environ.get("SIDE_MED_W", .35))
-SIDE_MED_H = 1.89 / 4.11
+SIDE_MED_H = float(os.environ.get("SIDE_MED_H", 1.89 / 4.11))
 SIDE_MED = {"r-": [[(.15, 1.), (.85, 0.)]], "l-": [[(.15, 0.), (.85, 1.)]], "y-": [[(0., 1.), (.5, 0.), (1., 1.)]],
             "w-": [[(.5 + .5 * math.cos(t), .5 + .5 * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 13)]]}
 # SIDE_MED_SET (2026-12-09, user: medials have restricted options): shared = two shapes only, r = y (rising tick) and
 # l = w (ring): slot_entropy.py finds r/y and l/w never in competition in the lexicon (the word decides); hand = above
 if os.environ.get("SIDE_MED_SET") == "shared":
     SIDE_MED["y-"], SIDE_MED["l-"] = SIDE_MED["r-"], SIDE_MED["w-"]
+elif os.environ.get("SIDE_MED_SET") == "clean":     # 2026-12-28 (user: better-looking letters): r bar, y chevron, l slash, w ring; do not set MED_MARKERS
+    SIDE_MED.update({"r-": [[(0., .5), (1., .5)]], "y-": [[(0., 0.), (.5, 1.), (1., 0.)]], "l-": [[(.1, 1.), (.9, 0.)]]})
 if os.environ.get("MED_MARKERS"):                  # medial signs chosen by block_code.py (feature codes on the slot frame)
     import feature_params as _FPm
     _mm = json.load(open(os.environ["MED_MARKERS"], encoding="utf8"))["medial_markers"]
@@ -232,12 +234,15 @@ def stack_w(coda):
     return SIDE_MED_W if coda == "n" else max(SIDE_MED_W, RWF * (N_MED_W if coda == "n" else 1.))
 
 
+SLOT_GAP = float(os.environ.get("SLOT_GAP", 0))           # clear space (letter widths) between the onset and its medial / coda column (2026-12-28)
+
+
 def block_w(key):
     """Width of a block type in letter widths (narrow onsets narrower; wider with a side medial)."""
     wl = LET_W.get(key[0], 1.)
     if any(m.startswith("c:") for m in key[1]) and SIDE_CFG[0]:
-        return wl + stack_w(next(m[2:] for m in key[1] if m.startswith("c:")))
-    return wl + SIDE_MED_W if any(m in SIDE_MED for m in key[1]) and SIDE_CFG[0] else wl
+        return wl + SLOT_GAP + stack_w(next(m[2:] for m in key[1] if m.startswith("c:")))
+    return wl + SLOT_GAP + SIDE_MED_W if any(m in SIDE_MED for m in key[1]) and SIDE_CFG[0] else wl
 
 
 SIDE_CFG = [False]                                       # set per table build: side medials on for this config
@@ -431,6 +436,8 @@ def derivative_text(K, ligs=frozenset()):
 
 TW_TURNED = [t for _, t in HR.line_transforms([[(0., 0.), (1., 1.)]])]   # rongorongo: 180 deg weighted 2
 TW_UPRIGHT = [1., 1.] + TW_TURNED[2:]                                     # read in one direction: 180 deg = 1
+if os.environ.get("ONE_WAY") == "1":                                       # trial (user, 2026-12-28): the script read left to right only
+    TW_TURNED = list(TW_UPRIGHT)
 FAST = HR._fast()
 
 
@@ -1398,20 +1405,82 @@ def block_glyph(key, h, scale):
         if SIGNS and mk in ("i", "e", "o", "u", "zero", "-n", "ay", "aw"):
             continue                              # drawn as headline signs
         if mk.startswith("c:"):
-            out += [[((wl + x * cw) / u, (y + z) / rows) for x, y in l]
+            out += [[((wl + SLOT_GAP + x * cw) / u, (y + z) / rows) for x, y in l]
                     for l in (n_lines(cw) if mk == "c:n" and DISC_MODE else CODA[mk[2:]])]
         elif stk and mk in SIDE_MED and SIDE_CFG[0]:
-            out += [[((wl + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H - push + z) / rows) for x, y in l]
+            out += [[((wl + SLOT_GAP + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H - push + z) / rows) for x, y in l]
                     for l in SIDE_MED[mk]]
         elif mk == "-nc":                               # -n over the block's right side, coda zone (N_OVERLAP)
             out += [[((wl - N_THIN_W * RWF + x * N_THIN_W * RWF) / u, (y + z) / rows) for x, y in l] for l in n_lines(N_THIN_W * RWF)]
         elif mk in SIDE_MED and SIDE_CFG[0]:
-            out += [[((wl + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H + z) / rows) for x, y in l]
+            out += [[((wl + SLOT_GAP + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H + z) / rows) for x, y in l]
                     for l in SIDE_MED[mk]]
         else:
             out += tr(place(*MARKS[mk], h, scale, 0))
     return out + sign_out
 
+
+# SHEET_DUMP=path.json (user, 2026-12-28: "The results should include the whole script including vowels, medials and codas"): the
+# scored geometry of a running text and of the script's key, for script_sheet.py; then stop. Lines in letter heights (y down, 0 =
+# letter top), advance in letter heights
+if os.environ.get("SHEET_DUMP"):
+    SIDE_CFG[0] = True
+    _K = CONFIGS["vowels + -n + side medials"]
+    _h, _z = 13, zone(13, 1.0)
+
+    def _draw(kind, t):
+        if kind == "coda":
+            return [[(x * CODA_WF(t) * ASPECT, y) for x, y in l] for l in CODA[t]], CODA_WF(t) * ASPECT
+        u_ = block_w(t)
+        return [[(x * u_ * ASPECT, y * (1 + 2 * _z) - _z) for x, y in l] for l in block_glyph(t, _h, 1.0)], u_ * ASPECT
+
+    def _word(w, els):
+        g = [(k, t, l) for k, t, l in word_glyphs(w, els, _K, frozenset())]
+        return {"word": w, "glyphs": [dict(zip(("lines", "adv"), _draw(k, t)), kind=k, key=repr(t), latin=l) for k, t, l in g]}
+
+    _txt = [_word(w, e) for w, e in list(zip(WORDS, ELEMS))[:int(os.environ.get("SHEET_WORDS", 70))]]
+    # the preview text keeps headings, paragraphs and punctuation (user, 2026-12-28): SHEET_TEXT = a Markdown page (Doxo), about SHEET_WORDS
+    # words in whole paragraphs; a token = (punctuation before, word, punctuation after). Emphasis marks are dropped
+    _md = open(os.environ.get("SHEET_TEXT", os.path.join(ROOT, "doxo-pages-grav/02.lilhikaye/03.hikaye-fal-vanege/default.eng.md")), encoding="utf8").read()
+    _fm = re.match(r"---\n(.*?)\n---\n", _md, re.S)
+    _ti = re.search(r"^title: *['\"]?(.*?)['\"]? *$", _fm[1], re.M) if _fm else None
+    _raw = ([("title", _ti[1])] if _ti else []) + [("heading", q.lstrip("# ")) if q.startswith("#") else ("line" if k else "para", " ".join(q.split()))
+            for p in re.split(r"\n\s*\n", _md[_fm.end() if _fm else 0:].strip()) if p.strip() and not re.match(r"[<!|\[]|-{3}", p.strip())
+            for k, q in enumerate(re.split(r" {2,}\n|\\\n|<br\s*/?>", p.strip())) if q.strip()]     # "line" = after a hard line break in a paragraph
+    _blocks, _nw, _skipped = [], 0, []
+    for _kind, _p in _raw:
+        if _nw >= int(os.environ.get("SHEET_WORDS", 130)):
+            break
+        _toks = []
+        for _t in re.sub(r"[*_]", "", _p).split():
+            _m = re.match(r"^(\W*)(.*?)(\W*)$", _t)
+            _c = _m[2].lower().replace("-", "")
+            _names = dict(x.split("=") for x in os.environ.get("SHEET_LATIN", "vanege=vaneje").split(",") if x)   # words that stay in Latin
+            _keep = _names.get(_c)                  # script = their reading in Globasa spelling (user, 2026-12-28: Vanege, pronounced Vaneje)
+            if _keep or set(_c) - ALLOWED:
+                if not _keep:
+                    _skipped.append(_t)             # digits, foreign letters: shown in Latin type
+                _toks.append({"word": "", "pre": "", "post": "", "latin": _t, "glyphs": [],
+                              "reading": _word(_keep, B.word_elements(_keep, PARSES)[0])["glyphs"] if _keep else []})
+                continue
+            _toks.append(dict(_word(_c, B.word_elements(_c, PARSES)[0]) if _c else {"word": "", "glyphs": []}, pre=_m[1], post=_m[3], latin=_t))
+        _nw += len(_toks)
+        _blocks.append({"kind": _kind, "tokens": _toks})
+    if _skipped:
+        print(f"(fallback: no letters in the script) shown in Latin type: {_skipped}", flush=True)
+    _count, _ex = Counter(), {}
+    for w, e in zip(WORDS, ELEMS):
+        for k, t, l in word_glyphs(w, e, _K, frozenset()):
+            _count[k, t] += 1
+            if (k, t) not in _ex or len(w) < len(_ex[k, t][0]):
+                _ex[k, t] = (w, l)
+    _glyphs = [dict(zip(("lines", "adv"), _draw(k, t)), kind=k, onset=t[0] if k != "coda" else None, marks=list(t[1]) if k != "coda" else [t],
+                    latin=_ex[k, t][1], word=_ex[k, t][0], n=n) for (k, t), n in _count.most_common()]
+    _on = [dict(zip(("lines", "adv"), _draw("full", (c, ()))), onset=c) for c in LET]
+    json.dump({"tag": os.environ.get("QAP_TAG", ""), "text": _txt, "blocks": _blocks, "glyphs": _glyphs, "onsets": _on,
+               "gap": (.1 + BEARINGS[0]) / EM_PER_H, "space": SPACE_EM / EM_PER_H}, open(os.environ["SHEET_DUMP"], "w"))
+    print(f"wrote {os.environ['SHEET_DUMP']}: {len(_glyphs)} block types", flush=True)
+    sys.exit(0)
 
 DER_CACHE = {}
 
@@ -1837,6 +1906,16 @@ if "saccades" in SECTIONS:
                       "ibar": np.tensordot(T["info"], u_ / u_.sum(), axes=([2], [0])), "lex": lex, "base": BLEND,
                       "floor": LEX_FLOOR, "char_deg": float(LAT_ADV[LT].mean() * em * DEG_PER_PX),
                       "inner": T.get("inner")}
+                if os.environ.get("SAC_LOG"):          # what the reader is torn between, on the training chunks; no scoring
+                    import time as _tm
+                    t0_ = _tm.time()
+                    lk_, cx_, nl_, nw_ = RR.doubt_log(MODEL, sd, SAC_CRITS or [SAC_CRIT], int(os.environ.get("SAC_LOG_SEED", 0)),
+                                                      int(os.environ.get("SAC_LOG_CHUNKS", 0)) or None)
+                    np.savez_compressed(f"{os.environ['SAC_LOG']}_h{h}.npz", look=lk_, ctx=cx_, looks=nl_, words=nw_,
+                                        onset=np.array([str(t[0]) for t in T["btypes"]] + ["coda"] * (len(lk_) - len(T["btypes"]))),
+                                        rest=np.array([repr(t[1:]) for t in T["btypes"]] + [repr(t) for t in T["ctypes"]]))
+                    print(f"  doubt log h {h}: {nl_} further looks on {nw_} words, {_tm.time() - t0_:.0f} s", flush=True)
+                    continue
                 for cp in (SAC_CRITS or [SAC_CRIT]):
                     r = sac_eval(sd, cp)
                     res["saccades"]["derivative"].append({"h": h, "config": rw["config"], "side": rw["side"],
@@ -1848,6 +1927,8 @@ if "saccades" in SECTIONS:
                           f" seeds {r['by_seed']}), regressions {r['regression_share']:.2f}, forced "
                           f"{r['forced_per_100_words']:.2f}, wrong {r['misidentified_per_100_words']:.2f}",
                           flush=True)
+        if os.environ.get("SAC_LOG"):
+            sys.exit(0)
         for cp in (SAC_CRITS or [SAC_CRIT]):               # the saccade count decides the layout (not bits per fixation)
             for h in H_LADDER:
                 cands = [d for d in res["saccades"]["derivative"] if d["h"] == h and d["crit"] == cp]

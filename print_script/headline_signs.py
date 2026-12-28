@@ -106,7 +106,17 @@ def _sign_lines(v_sign, n_sign, w, lift=LIFT):
     if v_sign:
         kind, _, pos = v_sign.partition("-")
         hw = CARET_W / 2 / w
-        if kind != "dot":
+        if kind == "cup":                         # user, 2026-12-28: "The e marker should use rounding": the two ticks and their line as one round cup
+            out.append([((X0 + x1) / 2 - (x1 - X0) / 2 * math.cos(math.pi * k / 16), y - TICK + TICK * math.sin(math.pi * k / 16)) for k in range(17)])
+        elif kind == "cupbig":                    # wider (the whole row) and deeper cup
+            out.append([(.5 - .5 * math.cos(math.pi * k / 16), y - TICK + (TICK + .07) * math.sin(math.pi * k / 16)) for k in range(17)])
+        elif kind == "cupflat":                   # the two ticks on their line, with rounded corners (radius .13)
+            r_ = .13
+            arc = lambda x_, s_: [(x_ - s_ * r_ / w * math.cos(math.pi / 2 * k / 6), y - r_ + r_ * math.sin(math.pi / 2 * k / 6)) for k in range(7)]
+            out.append([(X0, y - TICK)] + arc(X0 + r_ / w, 1) + arc(x1 - r_ / w, -1)[::-1] + [(x1, y - TICK)])
+        elif kind == "ring":                      # a hollow ring (radius .13)
+            out += _ring((X0 + x1) / 2, y - .05, w, .13)
+        elif kind != "dot":
             out.append([(X0, y), (x1, y)])
         if kind == "dot":                         # line bit absent: a filled disc at the top left / right (LR: both)
             for q in ("L", "R") if pos == "LR" else (pos,):

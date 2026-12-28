@@ -1,8 +1,9 @@
 """A quadrant-frame onset assignment (code_assign result, FRAME=quads) as a letter set for saccade_info (out/tejameskri_v3_qap{TAG}.json).
-Template = QAP_TEMPLATE (default out/tejameskri_v3_qap_pn2.json): its codas stay, and the null onset keeps its ring (the template's
-drawing), the other 20 letters are drawn from their quad-frame codes. Env: CODE_ASSIGN (json), RUN (index into results[0].all_runs; default
+Template = QAP_TEMPLATE (default out/tejameskri_v3_qap_pn2.json): its codas stay; the null onset is the ring (a full circle in the wide
+letter box; until 2026-12-28 it was wrongly the template's own null onset, the arch LRTM7~), the other 20 letters are drawn from their quad-frame codes. Env: CODE_ASSIGN (json), RUN (index into results[0].all_runs; default
 -1 = the best), TAG. Prints the letters so the set can be named."""
 import json
+import math
 import os
 import sys
 
@@ -18,11 +19,14 @@ tpl = json.load(open(os.environ.get("QAP_TEMPLATE", os.path.join(HERE, "out", "t
 out = json.loads(json.dumps(tpl))
 for c, code in letters.items():
     if c == "∅":
+        out["assignment"][c] = code
+        out["lines"][c] = [[[.5 + .5 * math.cos(2 * math.pi * k / 32), .5 + .5 * math.sin(2 * math.pi * k / 32)] for k in range(33)]]
+        out["widths"][c] = 1.
         continue
     out["assignment"][c] = code
     out["lines"][c] = [[list(p) for p in l] for l in FP.realize(code)]
     out["widths"][c] = FP.width_of(code) / FP.ASPECT
-out["method"] = "quadrant-frame onset search (code_assign FRAME=quads), quad_to_qap.py; codas and the null ring from the template"
+out["method"] = "quadrant-frame onset search (code_assign FRAME=quads), quad_to_qap.py; codas from the template, null onset = ring"
 out["source"] = {"code_assign": os.environ["CODE_ASSIGN"], "run": run, "template": "pn2", "frame": FP.FRAME}
 tag = os.environ["TAG"]
 p = os.path.join(HERE, "out", f"tejameskri_v3_qap{tag}.json")

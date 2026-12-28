@@ -27,6 +27,8 @@ CW, CH = 9, 12                 # consonant cell in screen pixels (about 16 px/em
 # Identification error: union bound under independent feature noise, calibrated so Latin lowercase (DejaVu
 # Sans skeletons) has 1% error.
 FEATURE_W = {"lines": 1., "curves": 1., "terminations": 1.5, "intersections": 1.2}
+if os.environ.get("FEAT_INTER"):         # check (2026-12-28): weight of corners / junctions, which count in full however small; noise is recalibrated
+    FEATURE_W["intersections"] = float(os.environ["FEAT_INTER"])
 CURVE_TURN = math.radians(4)             # turning per .05 step above which a stretch counts as curved (radius < ~.7)
 
 
