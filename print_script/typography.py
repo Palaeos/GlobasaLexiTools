@@ -4,7 +4,10 @@ scored skeletons of a saccade_info.py SHEET_DUMP; no letter changes its strokes.
   shoot   round and pointed parts reach a little past the lines that flat parts stand on
   marks   a vowel sign moves part of the way from the middle of the box to the middle of the letter's top (it never tells vowels apart)
   space   the white between two blocks is evened out by area; the text keeps its length, so the density stays what was scored
-Points become (x, y, pen), pen = share of the full stroke width; script_sheet.py draws them. Usage: typography.py dump.json out.json"""
+Points become (x, y, pen), pen = share of the full stroke width; script_sheet.py draws them. ENDS=round | flat (the standard: ends cut level
+with the line, corners sharp) | soft (flat, every corner a little rounded) |
+serif (Latin: thick and thin strokes, feet on free ends) | song (Hanzi Song / Mincho: thin bars with a triangle at the right, heavy uprights
+with a slanted start, tapering slants); vowel signs and punctuation stay plain (user, 2026-12-06: serifs never imitate marks). Usage: typography.py dump.json out.json"""
 import ast
 import json
 import math
@@ -12,6 +15,7 @@ import os
 import sys
 
 import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
 
 PEN = .115                                         # letter heights, as in script_sheet.py
 H_PEN, D_PEN = .9, .96                             # horizontals, diagonals
@@ -20,6 +24,12 @@ CROSS_PEN = .88
 SHOOT = .028                                       # letter heights past the line
 MARK_PULL, MARK_MAX = .5, .07
 EVEN, DEPTH, CLEAR, CLEAR_MARK = (float(v) for v in os.environ.get("SPACE", ".75,.3,.1,.15").split(","))  # share of the evening-out; how deep white counts; least white between letters / between vowel signs
+# pen of an upright, a bar, a falling slant (\\) and a rising one (/), each at its upper and lower end; free ends are cut at the edge of a stem / bar
+PLAIN = {"v": 1., "h": H_PEN, "fall": (D_PEN, D_PEN), "rise": (D_PEN, D_PEN), "deco": None}
+STYLE = {"serif": {"v": 1.12, "h": .62, "fall": (1.06, 1.06), "rise": (.7, .7), "deco": "serif"},
+         "song": {"v": 1.15, "h": .55, "fall": (.55, 1.2), "rise": (1.05, .45), "deco": "song"}}
+SOFT = .022                                        # soft: blur before the ink is cut at half grey, letter heights
+ENDS = os.environ.get("ENDS", "flat")             # flat = the standard, song = the book style (user, 2026-12-28)
 STEPS = set(os.environ.get("STEPS", "weight,shoot,marks,space").split(","))
 
 
@@ -28,8 +38,8 @@ def is_dot(l):
 
 
 def joined(ls):
-    """Half strokes in one line become one stroke."""
-    ls = [[tuple(p) for p in l] for l in ls]
+    """Half strokes in one line become one stroke; a bent line of a few points (medial y) becomes its strokes."""
+    ls = [[tuple(p) for p in s] for l in ls for s in ([l] if len(l) == 2 or len(l) > 4 or is_dot(l) else [list(q) for q in zip(l, l[1:])])]
     again = True
     while again:
         again = False
@@ -63,8 +73,8 @@ def crossing(a, b):
     return (x1 + s * (x2 - x1), y1 + s * (y2 - y1)) if -1e-6 <= s <= 1 + 1e-6 and -1e-6 <= t <= 1 + 1e-6 else None
 
 
-def weighted(ls):
-    """Strokes with a pen per point."""
+def weighted(ls, S=PLAIN):
+    """Strokes with a pen per point (S = PLAIN or a STYLE)."""
     ls, out = joined(ls), []
     full = "weight" in STEPS
     straight = [l for l in ls if len(l) == 2]
@@ -77,15 +87,16 @@ def weighted(ls):
             d = [seg[max(0, k - 1)] + seg[min(len(seg) - 1, k)] for k in range(len(l))]
             if math.dist(l[0], l[-1]) < 1e-4:
                 d[0] = d[-1] = seg[0] + seg[-1]
-            out.append([(x, y, H_PEN + (1 - H_PEN) * abs(v[1]) / max(1e-9, math.hypot(*v))) for (x, y), v in zip(l, d)])
+            out.append([(x, y, S["h"] + (S["v"] - S["h"]) * abs(v[1]) / max(1e-9, math.hypot(*v))) for (x, y), v in zip(l, d)])
             continue
         a, b = l
         u = np.subtract(b, a)
         L = math.hypot(*u)
-        base = H_PEN if abs(u[1]) < .02 * L else 1. if abs(u[0]) < .02 * L else D_PEN
+        kind = "h" if abs(u[1]) < .02 * L else "v" if abs(u[0]) < .02 * L else "fall" if u[0] * u[1] > 0 else "rise"
         n = max(2, int(L / .04))
         pts = [(a[0] + u[0] * k / n, a[1] + u[1] * k / n) for k in range(n + 1)]
-        w = np.full(n + 1, base)
+        w = np.full(n + 1, S[kind]) if kind in "hv" else np.interp([p[1] for p in pts], sorted((a[1], b[1])), S[kind])
+        base = w.copy()
         for m in straight:
             if m is l or (c := crossing(l, m)) is None:
                 continue
@@ -94,10 +105,11 @@ def weighted(ls):
             if all(ends):                          # corner: the angle between the two strokes as they leave it
                 p, q = (np.subtract(max(z, key=lambda e: math.dist(e, c)), c) for z in (l, m))
                 ang = math.degrees(math.acos(np.clip(p @ q / (math.hypot(*p) * math.hypot(*q)), -1, 1)))
-                low = JOIN_PEN + (1 - JOIN_PEN) * min(1., max(0., (ang - 25) / (JOIN_ANGLE - 25))) if ang < JOIN_ANGLE else 1.
+                low = JOIN_PEN + (1 - JOIN_PEN) * min(1., max(0., (ang - 25) / (JOIN_ANGLE - 25))) if ang < JOIN_ANGLE and kind != "v" else 1.      # an upright keeps its straight edges
+                low = 1 - (1 - low) * min(1., L / .8)         # short strokes of the small signs: less, or the tip gets a nub
             else:
                 ang = math.degrees(math.acos(min(1., abs(u @ v) / (L * math.hypot(*v)))))
-                low = CROSS_PEN if ang < 75 and (ends[0] or not ends[1] and base == D_PEN) else 1.      # the stem or bar it meets keeps its width
+                low = CROSS_PEN if ang < 75 and (ends[0] or not ends[1] and kind in ("fall", "rise")) else 1.      # the stem or bar it meets keeps its width
             r = np.array([math.dist(c, q) for q in pts])
             w = np.minimum(w, base * (low + (1 - low) * np.minimum(1., r / JOIN_REACH)))
         out.append([(x, y, float(k)) for (x, y), k in zip(pts, w)])
@@ -146,6 +158,177 @@ def points(ls):
     return np.array(o)
 
 
+def clip(poly, axis, side, at):
+    """Convex polygon cut at x or y = at; side +1 keeps the smaller values."""
+    o = []
+    for p, q in zip(poly, poly[1:] + poly[:1]):
+        a, b = side * (at - p[axis]), side * (at - q[axis])
+        if a >= 0:
+            o.append(p)
+        if a * b < 0:
+            t = a / (a - b)
+            o.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return o
+
+
+def clip_line(poly, p, n):
+    """Convex polygon cut at the line through p; keeps the side the normal n points away from."""
+    side = lambda q: -((q[0] - p[0]) * n[0] + (q[1] - p[1]) * n[1])
+    o = []
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        s, t = side(a), side(b)
+        if s >= 0:
+            o.append(a)
+        if s * t < 0:
+            k = s / (s - t)
+            o.append((a[0] + k * (b[0] - a[0]), a[1] + k * (b[1] - a[1])))
+    return o
+
+
+def flat_ends(ls, S=PLAIN, size=1.):
+    """The strokes as filled convex pieces (points with pen -1): free ends cut upright or level, corners mitred and cut at the line."""
+    dots, ls = [l for l in ls if is_dot(l)], [l for l in ls if not is_dot(l)]
+    ys = [p[1] for l in ls for p in l] or [0.]
+    CUT_X, CUT_Y = PEN / 2 * S["v"], PEN / 2 * S["h"]
+    pieces = []
+    ends = [(l, k) for l in ls if math.dist(l[0][:2], l[-1][:2]) > 1e-4 for k in (0, -1)]
+    V = lambda l, k: l[k][:2]
+    away = lambda z, e: np.subtract(z[1][:2] if e == 0 else z[-2][:2], z[e][:2]) / math.dist(z[1][:2] if e == 0 else z[-2][:2], z[e][:2])
+
+    def outside(v):
+        """Cuts at a corner: the sides to which no stroke leaves."""
+        leave = [away(z, e) for z, e in ends if math.dist(V(z, e), v) < 1e-3]
+        return [(axis, s, v[axis] + s * cut) for axis, cut in ((0, CUT_X), (1, CUT_Y)) for s in (1, -1) if all(s * w[axis] < .02 for w in leave)]
+    for l in ls:
+        cuts, edges_, P = [], [], [tuple(p) for p in l]
+        closed, bent = math.dist(l[0][:2], l[-1][:2]) < 1e-4, curved(l)
+        for k in (0, -1):
+            v = V(l, k)
+            q = l[1] if k == 0 else l[-2]
+            u = np.subtract(v, q[:2]) / math.dist(v, q[:2])
+            inside = any(m is not l and any(on_line(v, a[:2], b[:2]) for a, b in zip(m, m[1:])) for m in ls)
+            if closed or bent or inside:           # rings, the cup's ends (cut across) and strokes that end in another one
+                if not closed and not bent and sum(math.dist(V(z, e), v) < 1e-3 for z, e in ends) > 1:
+                    cuts += outside(v)
+                    a = away(l, k)
+                    for m, j in ends:              # not past the outer edge of the stroke it meets (an upright under a thin slant)
+                        if m is not l and math.dist(V(m, j), v) < 1e-3:
+                            b = away(m, j)
+                            nb = np.array([-b[1], b[0]])
+                            if abs(nb @ a) > .1:
+                                nb = nb * -np.sign(nb @ a)
+                                edges_.append((v + nb * m[j][2] * PEN / 2, nb))
+                continue
+            e = tuple(v + u * 3 * PEN) + (l[k][2],)
+            P = [e] + P if k == 0 else P + [e]
+            if S["deco"]:
+                pieces += decorate(S["deco"], v, u, l[k][2] * PEN / 2, CUT_X, CUT_Y, min(ys), max(ys), size)
+            if abs(u[1]) >= .95 * abs(u[0]):
+                cuts.append((1, 1 if u[1] > 0 else -1, v[1] + math.copysign(CUT_Y, u[1])))
+            else:
+                cuts.append((0, 1 if u[0] > 0 else -1, v[0] + math.copysign(CUT_X, u[0])))
+                if abs(u[1]) > .05 and min(abs(v[1] - min(ys)), abs(v[1] - max(ys))) < .03:
+                    cuts.append((1, 1 if u[1] > 0 else -1, v[1] + math.copysign(CUT_Y, u[1])))
+        for a, b in zip(P, P[1:]):
+            L = math.dist(a[:2], b[:2])
+            if L < 1e-9:
+                continue
+            n, r, s = ((a[1] - b[1]) / L, (b[0] - a[0]) / L), a[2] * PEN / 2, b[2] * PEN / 2
+            q = [(a[0] + n[0] * r, a[1] + n[1] * r), (b[0] + n[0] * s, b[1] + n[1] * s), (b[0] - n[0] * s, b[1] - n[1] * s), (a[0] - n[0] * r, a[1] - n[1] * r)]
+            for c in cuts:
+                q = clip(q, *c) if q else q
+            for c in edges_:
+                q = clip_line(q, *c) if q else q
+            pieces.append(q)
+        if bent:
+            for x, y, w in (P if closed else P[1:-1]):
+                pieces.append([(x + w * PEN / 2 * math.cos(t), y + w * PEN / 2 * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 16, endpoint=False)])
+    for i, (l, k) in enumerate(ends):              # mitres
+        for m, j in ends[:i]:
+            v = V(l, k)
+            if m is l or math.dist(v, V(m, j)) > 1e-3:
+                continue
+            a, b, ra, rb = away(l, k), away(m, j), l[k][2] * PEN / 2, m[j][2] * PEN / 2
+            det = a[0] * b[1] - a[1] * b[0]
+            if abs(det) < .1:
+                continue
+            na, nb = np.array([-a[1], a[0]]), np.array([-b[1], b[0]])
+            na, nb = na * -np.sign(na @ b), nb * -np.sign(nb @ a)
+            pa, pb = v + na * ra, v + nb * rb
+            t = ((pb - pa)[0] * b[1] - (pb - pa)[1] * b[0]) / det
+            q = [tuple(v + (a + b) * .012), tuple(pa), tuple(pa + t * a), tuple(pb)]
+            leave = [away(z, e) for z, e in ends if math.dist(V(z, e), v) < 1e-3]
+            for c in outside(v):
+                q = clip(q, *c) if q else q
+            pieces.append(q)
+            if S["deco"] == "song" and max(-w[0] for w in leave) > .95 and max(w[1] for w in leave) > .3 and v[1] < min(ys) + .1:      # shoulder: a bar turning down (f, v)
+                pieces.append([(v[0] - .13 * size, v[1] - CUT_Y), (v[0] + .01, v[1] - CUT_Y - .075 * size), (v[0] + CUT_X, v[1] - CUT_Y), (v[0] + CUT_X, v[1] + .04 * size)])
+    return dots + [[(float(x), float(y), -1.) for x, y in q] for q in pieces if len(q) > 2]
+
+
+def decorate(deco, v, u, r, cx, cy, top, foot, size):
+    """Pieces added to a free end at v; u = direction out of the stroke, r = half its width there."""
+    x, y, s = v[0], v[1], size
+    if deco == "serif":
+        if abs(u[1]) >= .95 * abs(u[0]):           # a foot: thin slab along the line and a bracket into the stroke
+            o, e = math.copysign(1, u[1]), .062 * s
+            x += u[0] / abs(u[1]) * cy             # where the stroke crosses the cut
+            g = r / abs(u[1])
+            ye, yi, yb = y + o * cy, y + o * (cy - .042), y + o * (cy - .042 - .055 * s)
+            back = lambda t: -u[0] / abs(u[1]) * t
+            return [[(x - g - e, ye), (x + g + e, ye), (x + g + e, yi), (x - g - e, yi)],
+                    [(x - g - e, yi), (x + g + e, yi), (x + g + back(.1 * s), yb), (x - g + back(.1 * s), yb)]]
+        o = math.copysign(1, u[0])                 # a beak on a bar's end, away from the line it stands on
+        xe, h = x + o * cx, .062 * s
+        up, dn = (0. if abs(y - top) < .03 else h), (0. if abs(y - foot) < .03 else h)
+        if abs(u[1]) > .05:
+            return []
+        return [[(xe, y - cy - up), (xe, y + cy + dn), (xe - o * .035, y + cy + dn), (xe - o * .1 * s, y + cy), (xe - o * .1 * s, y - cy), (xe - o * .035, y - cy - up)]]
+    if abs(u[1]) < .05 and u[0] > 0:               # song: the triangle at the right end of a bar
+        return [[(x + cx - .17 * s, y - cy), (x + cx - .045 * s, y - cy - .085 * s), (x + cx, y + cy)]]
+    if abs(u[0]) < .05 and u[1] < 0:               # slanted start of an upright, a small lip to the left
+        return [[(x - r - .045 * s, y - cy - .012 * s), (x + r, y - cy + .03 * s), (x + r, y + .1 * s), (x - r, y + .1 * s)]]
+    return []
+
+
+def finished(ls, sign=False, size=1., bare=False):
+    """The strokes in the chosen finish; sign = vowel signs and punctuation, which stay plain; bare = no feet (medials: l with feet looks like z)."""
+    if ENDS == "round":
+        return ls
+    return flat_ends([[(*p[:2], p[2] if len(p) > 2 else 1.) for p in l] for l in ls], PLAIN if sign else dict(STYLE.get(ENDS, PLAIN), **({"deco": None} if bare else {})), size)
+
+
+def paint(img, lines, X, Y, h, soft=False):
+    """Draw on a grey picture: letter height h, (X, Y) = left end of the letter's top line, all in pixels."""
+    if not lines:
+        return
+    k = max(1, math.ceil(150 / h)) if soft else 1 if h > 60 else 2
+    x0, x1 = min(p[0] for l in lines for p in l) - .25, max(p[0] for l in lines for p in l) + .25
+    y0, y1 = min(p[1] for l in lines for p in l) - .25, max(p[1] for l in lines for p in l) + .25
+    L, T_ = math.floor(X + x0 * h), math.floor(Y + y0 * h)
+    w, t = math.ceil(X + x1 * h) - L, math.ceil(Y + y1 * h) - T_
+    tile = Image.new("L", (w * k, t * k), 0)
+    dr, q = ImageDraw.Draw(tile), lambda p: ((X + p[0] * h - L) * k, (Y + p[1] * h - T_) * k)
+    disc = lambda c, r: dr.ellipse((c[0] - r, c[1] - r, c[0] + r, c[1] + r), fill=255)
+    for l in lines:
+        if is_dot([p[:2] for p in l]):
+            disc(q(l[0]), (len(l) - 2) / 100 * h * k)
+        elif len(l[0]) > 2 and l[0][2] < 0:
+            dr.polygon([q(p) for p in l], fill=255)
+        else:
+            for a, b in zip(l, l[1:]):
+                n = max(1, int(math.dist(a[:2], b[:2]) * h * k / 2))
+                for i in range(n + 1):
+                    f = i / n
+                    pen = [p[2] if len(p) > 2 else 1. for p in (a, b)]
+                    disc(q((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)), PEN / 2 * (pen[0] + (pen[1] - pen[0]) * f) * h * k)
+    if soft:
+        tile = tile.filter(ImageFilter.GaussianBlur(SOFT * h * k)).point(lambda v: 255 if v > 127 else 0)
+    if k > 1:
+        tile = tile.resize((w, t), Image.BOX)
+    img.paste(0, (L, T_), tile)
+
+
 ROWS = np.linspace(0, 1, 41)
 
 
@@ -164,14 +347,15 @@ def edges(P):
 class Shape:
     def __init__(self, glyph, n_on):
         own = glyph["lines"]
-        on = weighted(own[:n_on]) if n_on else []
+        S = STYLE.get(ENDS, PLAIN)
+        on = weighted(own[:n_on], S) if n_on else []
         rest = own[n_on:]
         above = [l for l in rest if n_on and max(p[1] for p in l) < 0 and min(p[0] for p in l) < glyph["on_adv"] - .02]
         side = [l for l in rest if l not in above]
         self.on = shoot(on, 0., 1.)
         s = []
         if side:                                   # a medial, a coda, or one above the other: each stands on its own lines
-            w = weighted(side)
+            w = weighted(side, S)
             tops = sorted({round(min(p[1] for p in l), 3) for l in w})
             s = shoot(w, tops[0], round(max(p[1] for l in w for p in l), 3)) if len(tops) else w
         m = weighted(above) if above else []
@@ -184,6 +368,9 @@ class Shape:
             m = [[(x + self.shift, y, k) for x, y, k in l] for l in m]
         self.lines, self.adv = self.on + m + s, glyph["adv"]
         self.P = points(self.lines)
+        self.out = finished(self.on) + finished(m, sign=True) + finished([l for l in s if min(p[1] for p in l) < .3], bare=True) + finished([l for l in s if min(p[1] for p in l) >= .3], size=.72)
+        if S["deco"]:                              # the feet count in the spacing
+            self.P = np.vstack([self.P] + [[(x, y, .001)] for l in self.out if len(l[0]) > 2 and l[0][2] < 0 for x, y, _ in l])
         L, R = edges(self.P)
         self.left = np.minimum(L, L.min() + DEPTH).mean()              # mean white before the ink, from the box edge x = 0
         self.right = (self.adv - np.maximum(R, R.max() - DEPTH)).mean()
@@ -231,16 +418,17 @@ def refine(d):
     new = []
     for t, w in zip(toks, words):
         for k, (g, a) in enumerate(zip(t, w)):
-            g["lines"] = a.lines
+            g["lines"] = a.out
             if k + 1 < len(w):
                 b, g0 = w[k + 1], g["adv"] - a.adv + d["gap"]
                 gap = max(kern[id(a), id(b)], least(a, b, g0)) if kern else g0
                 g["adv"] = a.adv + gap - d["gap"]
                 new.append(gap)
     for g in d["glyphs"]:
-        g["lines"] = shape(g["onset"], g["marks"]).lines
+        g["lines"] = shape(g["onset"], g["marks"]).out
     for o in d["onsets"]:
-        o["lines"] = shape(o["onset"], ()).lines
+        o["lines"] = shape(o["onset"], ()).out
+    d["ends"] = ENDS
     if pairs:
         v = lambda gs: [a.right + b.left + x for (a, b, _), x in zip(pairs, gs)]
         w0, w1 = [white(a, b, x) for (a, b, _), x in zip(pairs, old)], [white(a, b, x) for (a, b, _), x in zip(pairs, new)]

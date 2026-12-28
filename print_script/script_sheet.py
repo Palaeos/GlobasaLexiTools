@@ -11,6 +11,8 @@ from PIL import Image, ImageDraw, ImageFont
 dump, out, title = sys.argv[1:4]
 STYLE = sys.argv[4] if len(sys.argv) > 4 else "plain"
 d = json.load(open(dump))
+if d.get("ends"):
+    import typography
 F = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 SS = 3                                             # supersampling
 W, HMAX = 1500, 3200
@@ -69,6 +71,9 @@ def move(l, f):
 
 def draw(lines, x, y, h):
     """Lines in letter heights at (x, y = letter top), letter height h px."""
+    if any(len(l[0]) > 2 and l[0][2] < 0 for l in lines):      # flat / soft stroke ends (typography.py)
+        typography.paint(img, lines, x * SS, y * SS, h * SS, d.get("ends") == "soft")
+        return
     w = max(1, round(PEN * h * SS))
     disc = [l for l in lines if len(l) > 2 and all(math.dist(p, l[0]) < 1e-6 for p in l)]      # solid dots: n equal points
     rest = [l for l in lines if l not in disc]
@@ -149,6 +154,9 @@ PUNCT = {".": ([_dot(.09, .94)], .18), ",": ([[(.13, .9), (.03, 1.16)]], .18), "
 PUNCT.update({"\u201c": PUNCT['"'], "\u201d": PUNCT['"'], "\u2018": PUNCT["'"], "\u2019": PUNCT["'"], "\u2013": PUNCT["\u2014"]})
 
 
+if d.get("ends", "round") != "round":                # the punctuation gets the same stroke ends
+    typography.ENDS = d["ends"]
+    PUNCT = {c: (typography.finished(l, sign=True), w) for c, (l, w) in PUNCT.items()}
 LATIN = 1.25                                       # type size of words kept in Latin script, letter heights: capitals and strokes near the script's own
 
 
@@ -165,7 +173,7 @@ def token(t):
                 print(f"(fallback: no sign for {c!r}, left out)")
                 continue
             p, w = PUNCT[c]
-            ls += [[(a + x + .05, b) for a, b in l] for l in p]
+            ls += [move(l, lambda a, b: (a + x + .05, b)) for l in p]
             x += w + .05 + d["gap"]
     return ls, x
 
