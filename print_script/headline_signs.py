@@ -42,6 +42,13 @@ NEW_N_SIGNS = ["down", "ring", "chev", "diag", "fused"]
 #   middown   a stroke hanging from the line into the gap above the letter (works with dot vowels, which have no line)
 MID_N_SIGNS = ["mid", "midring", "midchev", "middiag", "middown"]
 ROW_W = float(os.environ["HS_ROW_W"]) if os.environ.get("HS_ROW_W") else None
+# SIGN_SET=file.json (sign_search.py): {"vowels": {name: lines}}, used as the sign "set:<name>"; x in letter heights from the row's centre, y in
+# letter heights from the implicit headline (negative = up)
+SIGN_SET = {}
+if os.environ.get("SIGN_SET"):
+    import json
+    with open(os.environ["SIGN_SET"], encoding="utf8") as _fh:
+        SIGN_SET = json.load(_fh).get("vowels", {})
 HAND = {"signs": {"zero": "dash", "i": "tick-L", "e": "tick-R", "u": "caret-L", "o": "caret-R"}, "n": "dot"}
 
 
@@ -100,6 +107,8 @@ def _sign_lines(v_sign, n_sign, w, lift=LIFT):
     """Polylines of a block's headline signs: v_sign (None = a) and n_sign (None = no -n), letter width w."""
     y = -lift
     out = []
+    if v_sign and v_sign.startswith("set:"):
+        return [[(.5 + a / w, y + b) for a, b in l] for l in SIGN_SET[v_sign[4:]]]
     if n_sign == "fused":
         return _fused_lines(v_sign, w, lift)
     x1 = N_END if n_sign and n_sign not in MID_N_SIGNS else X1       # the middle signs leave the vowel marks alone

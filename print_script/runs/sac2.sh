@@ -1,9 +1,12 @@
 #!/bin/bash
-# saccade score / sheet with the 2026-12-28 signs: vowels by kind and number (i dot, o two dots, u tick, e round cup; user: "double vs a
+# saccade score / sheet with the 2026-12-28 signs: vowels by kind and number (user: "double vs a
 # single dot, not position"), clean medials. usage: [VAR=val] sac2.sh <qap_tag> <out_tag> [seeds]; SIGNS / MEDW / MEDH / ROW override
 cd "$(dirname "$(readlink -f "$0")")/.."
 export RAYON_NUM_THREADS=${TH:-4} OMP_NUM_THREADS=${TH:-4} OPENBLAS_NUM_THREADS=${TH:-4} MKL_NUM_THREADS=${TH:-4}
-D='{"i":"dot-C","o":"dot-LR","u":"tick-C","e":"cupbig"}'
+# default signs: out/sign_set_v7m3.json (sign_search.py: i two dots, o one, u two bars, e cup, no vowel = bar; medials r T, l rising stroke, y chevron,
+# w ring). SIGN_SET=none = the signs before (i dot, o two dots, u tick, e large cup; medial r bar)
+if [ "${SIGN_SET:-}" = none ]; then unset SIGN_SET; D='{"i":"dot-C","o":"dot-LR","u":"tick-C","e":"cupbig"}'
+else export SIGN_SET=${SIGN_SET:-$PWD/out/sign_set_v7m3.json}; D='{"i":"set:i","o":"set:o","u":"set:u","e":"set:e","zero":"set:zero"}'; fi
 if [ "${MED:-clean}" = clean ]; then export SIDE_MED_SET=clean SIDE_MED_W=${MEDW:-.5} SIDE_MED_H=${MEDH:-.36}; else export MED_MARKERS=$PWD/out/block_code_pn3.json; fi
 [ "${ROW:-.62}" = 0 ] || export HS_ROW_W=${ROW:-.62}
 LADDER=${LADDER:-11,9} N_FIX=300 SECTIONS=saccades INFO_MODE=word SAC_TOP=1 SAC_SEEDS=${3:-2} SAC_CRITS=${SAC_CRITS:-.95,.99} SAC_LATIN=0 HAND_SIGNS=1 \

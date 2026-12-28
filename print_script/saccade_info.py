@@ -215,6 +215,9 @@ if os.environ.get("MED_MARKERS"):                  # medial signs chosen by bloc
     _mm = json.load(open(os.environ["MED_MARKERS"], encoding="utf8"))["medial_markers"]
     for _m, _code in _mm["markers"].items():
         SIDE_MED[_m + "-"] = [[tuple(p) for p in l] for l in _FPm.realize(_code, {"round": float(_mm.get("round", True))})]
+if os.environ.get("SIGN_SET"):                     # medials (and vowel signs, headline_signs.py) chosen by sign_search.py; overrides SIDE_MED_SET
+    SIDE_MED.update({_m + "-": [[tuple(p) for p in l] for l in _ls]
+                     for _m, _ls in json.load(open(os.environ["SIGN_SET"], encoding="utf8")).get("medials", {}).items()})
 CONFIGS = dict(CONFIGS)
 CONFIGS["vowels + -n + side medials"] = CONFIGS["vowels + -n"] + list(SIDE_MED)
 
@@ -1541,7 +1544,15 @@ if os.environ.get("SHEET_DUMP"):
             _count[k, t] += 1
             if (k, t) not in _ex or len(w) < len(_ex[k, t][0]):
                 _ex[k, t] = (w, l)
-    _glyphs = [dict(zip(("lines", "adv"), _draw(k, t)), kind=k, onset=t[0] if k != "coda" else None, marks=list(t[1]) if k != "coda" else [t],
+    def _med_box(k, t):
+        """Box of the medial sign (x, y, width, height in letter heights) or None; for sign_search.py."""
+        if k == "coda" or not any(m in SIDE_MED for m in t[1]):
+            return None
+        s_ = next((m[2:] for m in t[1] if m.startswith("c:")), None)
+        up, hh = (min(slot_push(s_), _z - .005), STACK_MED_H) if s_ else (0., SIDE_MED_H)
+        return [(LET_W.get(t[0], 1.) + slot_gap(t) + .12 * SIDE_MED_W) * ASPECT, -up, .76 * SIDE_MED_W * ASPECT, hh]
+
+    _glyphs = [dict(zip(("lines", "adv"), _draw(k, t)), kind=k, med_box=_med_box(k, t), onset=t[0] if k != "coda" else None, marks=list(t[1]) if k != "coda" else [t],
                     latin=_ex[k, t][1], word=_ex[k, t][0], n=n) for (k, t), n in _count.most_common()]
     _on = [dict(zip(("lines", "adv"), _draw("full", (c, ()))), onset=c) for c in LET]
     json.dump({"tag": os.environ.get("QAP_TAG", ""), "text": _txt, "blocks": _blocks, "glyphs": _glyphs, "onsets": _on,
