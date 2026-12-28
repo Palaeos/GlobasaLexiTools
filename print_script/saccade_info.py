@@ -1555,7 +1555,21 @@ if os.environ.get("SHEET_DUMP"):
     _glyphs = [dict(zip(("lines", "adv"), _draw(k, t)), kind=k, med_box=_med_box(k, t), onset=t[0] if k != "coda" else None, marks=list(t[1]) if k != "coda" else [t],
                     latin=_ex[k, t][1], word=_ex[k, t][0], n=n) for (k, t), n in _count.most_common()]
     _on = [dict(zip(("lines", "adv"), _draw("full", (c, ()))), onset=c) for c in LET]
-    json.dump({"tag": os.environ.get("QAP_TAG", ""), "text": _txt, "blocks": _blocks, "glyphs": _glyphs, "onsets": _on,
+    # SHEET_EXTRA=specs.json (flash_test.py): blocks to draw whether or not they occur in the corpus, each a list of (kind, type) set as in a
+    # word; "near" = the commonest blocks (no loose codas: ka + r = kar), which stand beside them, with the extra stem space on either side
+    _extra, _near = [], [kt for kt, _ in _count.most_common() if kt[0] != "coda"][:40]
+    for _spec in json.load(open(os.environ["SHEET_EXTRA"])) if os.environ.get("SHEET_EXTRA") else []:
+        _seq = [(k, t if k == "coda" else (t[0], tuple(sorted(t[1])))) for k, t in _spec]
+        _ls, _x = [], 0.
+        for _i, _g in enumerate(_seq):
+            _l, _a = _draw(*_g)
+            if _i:
+                _x += (.1 + BEARINGS[0]) / EM_PER_H + STEM_KERN * facing(_seq[_i - 1], _g)
+            _ls += [[(x + _x, y) for x, y in l] for l in _l]
+            _x += _a
+        _extra.append({"lines": _ls, "adv": _x, "kern_l": [STEM_KERN * facing(f, _seq[0]) for f in _near],
+                       "kern_r": [STEM_KERN * facing(_seq[-1], f) for f in _near]})
+    json.dump({"tag": os.environ.get("QAP_TAG", ""), "text": _txt, "blocks": _blocks, "glyphs": _glyphs, "onsets": _on, "extra": _extra, "near_kern": [[STEM_KERN * facing(a, b) for b in _near] for a in _near] if _extra else [],
                "gap": (.1 + BEARINGS[0]) / EM_PER_H, "space": SPACE_EM / EM_PER_H}, open(os.environ["SHEET_DUMP"], "w"))
     print(f"wrote {os.environ['SHEET_DUMP']}: {len(_glyphs)} block types", flush=True)
     sys.exit(0)

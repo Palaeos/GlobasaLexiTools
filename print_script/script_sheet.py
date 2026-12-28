@@ -62,6 +62,11 @@ def soften(l):
     return o + [l[-1]]
 
 
+def move(l, f):
+    """The line with its points moved; a pen width per point (typography.py) stays."""
+    return [(*f(p[0], p[1]), *p[2:]) for p in l]
+
+
 def draw(lines, x, y, h):
     """Lines in letter heights at (x, y = letter top), letter height h px."""
     w = max(1, round(PEN * h * SS))
@@ -72,7 +77,17 @@ def draw(lines, x, y, h):
         cx, cy = (x + l[0][0] * h) * SS, (y + l[0][1] * h) * SS
         dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=0)
     for l in ([soften(c) for c in chains(rest)] if STYLE == "soft" else rest):
-        P = [((x + a * h) * SS, (y + b * h) * SS) for a, b in l]
+        P = [((x + p[0] * h) * SS, (y + p[1] * h) * SS) for p in l]
+        if len(l[0]) > 2:                                      # pen width per point: a tapered piece between two discs
+            R = [PEN * h * SS / 2 * p[2] for p in l]
+            for (a, b), (c, e), r, q in zip(P, P[1:], R, R[1:]):
+                L = math.hypot(c - a, e - b)
+                if L > 1e-6:
+                    nx, ny = (b - e) / L, (c - a) / L
+                    dr.polygon([(a + nx * r, b + ny * r), (c + nx * q, e + ny * q), (c - nx * q, e - ny * q), (a - nx * r, b - ny * r)], fill=0)
+            for (a, b), r in zip(P, R):
+                dr.ellipse((a - r, b - r, a + r, b + r), fill=0)
+            continue
         dr.line(P, fill=0, width=w, joint="curve")
         for a, b in P:
             dr.ellipse((a - w / 2, b - w / 2, a + w / 2, b + w / 2), fill=0)
@@ -110,7 +125,7 @@ for m in ("n_thin", "l", "r", "m", "s"):
     c = by[None, (m,)]
     o = by.get(("t", ()))
     off = o["adv"] + d["gap"]
-    cod.append((o["lines"] + [[(a + off, b) for a, b in l] for l in c["lines"]], off + c["adv"], "ta" + m[0]))
+    cod.append((o["lines"] + [move(l, lambda a, b: (a + off, b)) for l in c["lines"]], off + c["adv"], "ta" + m[0]))
 stk = [next((g for g in G if any(x == "c:" + m for x in g["marks"])), None) for m in "nlrms"]
 lab = lambda g: g["onset"].replace("∅", "") + next(m for m in g["marks"] if m[-1] == "-")[0] + next((m for m in g["marks"] if m in VOW), "a") + next(m for m in g["marks"] if m[:2] == "c:")[2:]
 y = row("Codas -n -l -r -m -s; then medial stacked above a coda", cod + [it(g, lab(g)) for g in stk if g], y)
@@ -143,7 +158,7 @@ def token(t):
     for part in (t["pre"], None, t["post"]):
         if part is None:
             for g in t["glyphs"]:
-                ls += [[(a + x, b) for a, b in l] for l in g["lines"]]
+                ls += [move(l, lambda a, b: (a + x, b)) for l in g["lines"]]
                 x += g["adv"] + d["gap"]
         for c in part or "":
             if c not in PUNCT:
@@ -186,14 +201,14 @@ def text(y, h, x0, x_end, latin, rongo):
             y += side(prev[2], prev[1]) + side(H, not turned) + (.9 * h if head and first else .55 * h if first and kind == "para" else 0) + (.2 * h if prev[0] in ("title", "heading") and not head else 0)
         for x, t, ls in items:
             if turned:
-                draw([[(-a, 1 - b) for a, b in l] for l in ls], x_end - x, y, H)
+                draw([move(l, lambda a, b: (-a, 1 - b)) for l in ls], x_end - x, y, H)
             else:
                 draw(ls, x0 + x, y, H)
             if latin and t.get("reading"):                   # the reading of a Latin-script name, small, in the script (below its descenders)
                 hs, u, dyr = 13, 0., .28 * H + 14
                 for g in t["reading"]:
                     if turned:
-                        draw([[(-a, 1 - b) for a, b in l] for l in g["lines"]], x_end - x - u, y - dyr - hs, hs)
+                        draw([move(l, lambda a, b: (-a, 1 - b)) for l in g["lines"]], x_end - x - u, y - dyr - hs, hs)
                     else:
                         draw(g["lines"], x0 + x + u, y + H + dyr, hs)
                     u += (g["adv"] + d["gap"]) * hs

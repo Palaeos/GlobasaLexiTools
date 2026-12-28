@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Block reading test</title>
+<style>
+:root { color-scheme: light; --ink: #1c1c1a; --soft: #5d5b55; --line: #d5d2c9; --accent: #1f5a8a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.5 system-ui, sans-serif; }
+main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 1rem; }
+h2 { font-size: 1.15rem; margin: 2.2rem 0 .5rem; }
+p { max-width: 38rem; margin: 0 0 .9rem; }
+.soft { color: var(--soft); font-size: .93rem; }
+label { display: inline-flex; align-items: center; gap: .5rem; margin: 0 1.4rem .7rem 0; }
+input[type=text], select { font: inherit; padding: .3rem .5rem; border: 1px solid #8b887f; border-radius: 4px; background: #fff; color: inherit; }
+button { font: inherit; padding: .5rem 1rem; border: 1px solid #8b887f; border-radius: 5px; background: #fff; color: inherit; cursor: pointer; }
+button.main { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #8fbde0; outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: .7rem; margin: 1rem 0; }
+#run { position: fixed; inset: 0; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 1rem; }
+#top { position: absolute; top: 1rem; left: 1.25rem; right: 1.25rem; display: flex; justify-content: space-between; align-items: center; }
+#stage { width: 240px; height: 90px; }
+#sample { height: 130px; } #sample canvas { display: block; }
+#yn { display: flex; gap: 1rem; } #yn button { min-width: 9.5rem; padding: .9rem 1rem; }
+#ask { min-height: 1.6em; margin: 0; text-align: center; }
+#opts { display: grid; grid-template-columns: repeat(3, 118px); gap: .6rem; min-height: 262px; align-content: start; }
+#opts button { padding: .2rem; height: 126px; position: relative; }
+#opts button canvas { display: block; margin: 0 auto; }
+#opts kbd { position: absolute; left: .45rem; bottom: .2rem; font: .8rem system-ui; color: var(--soft); }
+#opts button.good { border: 3px solid #2d7a3e; }
+#opts button.bad { border: 3px solid #b3391f; }
+.wrap { overflow-x: auto; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: .35rem 1.1rem .35rem 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { font-weight: 600; font-size: .9rem; }
+td canvas { vertical-align: middle; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="home">
+  <h1>Block reading test</h1>
+  <p id="how1"></p>
+  <p id="how2"></p>
+  <p class="soft">Set the browser zoom to 100%, sit about 40 cm from the screen and stay at that distance. Wear glasses if you read with them. <span id="keys"></span> Esc stops and keeps the answers so far.</p>
+  <p class="soft" id="screen"></p>
+  <label>Reader <input type="text" id="who" size="14" placeholder="any label" autocomplete="off"></label>
+  <label>Length <select id="len"><option value="1"></option><option value="2"></option></select></label>
+  <label>Test <select id="mode"><option value="speed">Answer time, same or different</option><option value="still">No time limit, shrinking size</option><option value="any">Flashes, any of three blocks</option><option value="middle">Flashes, the middle block</option><option value="alone">Flashes, a single block</option></select></label>
+  <div class="row"><button class="main" id="go">Start with 6 practice questions</button></div>
+  <section id="res"></section>
+  <div class="row">
+    <button id="save">Download results</button>
+    <button id="load">Add a results file</button>
+    <button id="clear">Clear results</button>
+    <input type="file" id="file" accept=".json,application/json" multiple hidden>
+  </div>
+  <p class="soft" id="msg" role="status">Results stay in this browser until you download them.</p>
+</main>
+<div id="run" hidden>
+  <div id="top"><span class="soft" id="prog"></span><button id="stop">Stop</button></div>
+  <div id="sample"></div>
+  <canvas id="stage"></canvas>
+  <p id="ask"></p>
+  <div id="yn"><button id="no">← Different</button><button id="yes">Same →</button></div>
+  <div id="opts"></div>
+</div>
+<script>
+"use strict";
+const D = /*DATA*/null;
+const $ = id => document.getElementById(id), PEN = .115, KEY = "flash_test" + D.set + "_" + D.signs;
+const GROUPS = {onset: "First letters", vowel: "Vowel signs", medial: "Medials", coda: "Final letters", stack: "Medial above final letter"};
+const rnd = n => Math.floor(Math.random() * n), pick = a => a[rnd(a.length)];
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const HOW = {
+  speed: ["You see one large shape. Then three small blocks appear below it. Is the middle one, between the two marks, the same shape as the large one?",
+    "Answer as fast as you can without making mistakes. The page measures how long each answer takes. There are two short breaks."],
+  still: ["Three small blocks of a new script appear, and a filled square shows which one to look at. Pick the same shape from the larger ones below. Take as long as you like. You don't need to know the script.",
+    "The blocks get smaller while you do well, until you can only just tell them apart. If you aren't sure, pick your best guess, and don't lean closer."],
+  any: ["Three small blocks of a new script flash up between two marks. Take in all three. Only afterwards does the page say which one it wants. Pick the shape you saw there.", ""],
+  middle: ["Three small blocks of a new script flash up. Look at the middle one, between the two marks. Then pick the shape you saw.", ""],
+  alone: ["A small block of a new script flashes up between two marks. Then pick the shape you saw.", ""]};
+const FAST = "The flashes get shorter while you do well, so many will feel too fast. If you aren't sure, pick your best guess.";
+const LADDER = [16, 14, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3];  // letter heights of the untimed test, CSS px
+const near_ = h => h < 10 ? 0 : 1;                        // the simulated reader's likeness is known at 9 and 11 px: the nearer one
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const frame = () => new Promise(r => requestAnimationFrame(r));
+let trials = [], sessions = [], frameMs = 1000 / 60;
+
+// ---------- drawing: strokes in letter heights, y down, 0 = letter top ----------
+function strokes(cx, lines, x, y, h) {
+  cx.lineWidth = PEN * h; cx.lineCap = cx.lineJoin = "round"; cx.strokeStyle = cx.fillStyle = "#000";
+  for (const l of lines) {
+    cx.beginPath();
+    if (l.length > 2 && l.every(p => Math.hypot(p[0] - l[0][0], p[1] - l[0][1]) < 1e-6)) {      // solid dot: n equal points
+      cx.arc(x + l[0][0] * h, y + l[0][1] * h, (l.length - 2) / 100 * h, 0, 7); cx.fill(); continue;
+    }
+    l.forEach((p, i) => cx[i ? "lineTo" : "moveTo"](x + p[0] * h, y + p[1] * h));
+    if (l.length === 1) cx.lineTo(x + l[0][0] * h, y + l[0][1] * h);
+    cx.stroke();
+  }
+}
+function canvas(c, w, h) {
+  const r = window.devicePixelRatio || 1;
+  c.width = Math.round(w * r); c.height = Math.round(h * r); c.style.width = w + "px"; c.style.height = h + "px";
+  const cx = c.getContext("2d"); cx.scale(r, r); return cx;
+}
+function big(i, h) {                                      // a block for looking at, not for the test
+  const s = D.stim[i], c = document.createElement("canvas"), w = Math.max(1, s.w) * h + 12;
+  strokes(canvas(c, w, 2 * h), s.l, (w - s.w * h) / 2, .78 * h, h); return c;
+}
+const SW = 240, SH = 90;
+let stage;
+function marks() {
+  stage.clearRect(0, 0, SW, SH); stage.fillStyle = "#777";
+  stage.fillRect(SW / 2 - .5, 6, 1, 14); stage.fillRect(SW / 2 - .5, SH - 20, 1, 14);
+}
+function show(t) {
+  const r = window.devicePixelRatio || 1, s = D.stim[t.i], h = t.h, y = Math.round((SH / 2 - h / 2) * r) / r;
+  const row = [{b: s, i: -1}];                            // the target among its neighbours; pos = its place in the row
+  if (t.f) t.f.forEach((n, k) => row.splice(k < t.pos ? k : k + 1, 0, {b: D.near[n], i: n}));
+  let w = 0;
+  row.forEach((g, k) => { if (k) { const p = row[k - 1]; w += D.gap + (p.i < 0 ? s.kr[g.i] : g.i < 0 ? s.kl[p.i] : D.nk[p.i][g.i]); } g.x = w; w += g.b.w; });
+  const mid = t.mode === "any" || t.mode === "still" ? w / 2 : row[t.f ? t.pos : 0].x + s.w / 2;
+  const x = SW / 2 - mid * h + t.dx;                      // dx: in running text a block may start at any part of a pixel
+  for (const g of row) strokes(stage, g.b.l, x + g.x * h, y, h);
+}
+function cue(pos) {                                       // which of the three is wanted
+  stage.strokeStyle = "#777"; stage.lineWidth = 1;
+  for (let k = 0; k < 3; k++) { const x = SW / 2 + (k - 1) * 22 - 8; stage.fillStyle = "#1f5a8a"; stage.beginPath(); stage.rect(x, SH - 19, 16, 16); if (k === pos) stage.fill(); else stage.stroke(); }
+}
+function mask(h) {                                        // pieces of the script's own strokes, over the whole row
+  for (let k = 0; k < 90; k++) {
+    const l = pick(pick(D.near).l);
+    strokes(stage, [l], SW / 2 + (Math.random() - .5) * 5 * h - .3 * h, SH / 2 + (Math.random() - .5) * 2 * h - .5 * h, h);
+  }
+}
+
+// ---------- trials ----------
+const bySet = {};
+D.stim.forEach((s, i) => (bySet[s.s] = bySet[s.s] || []).push(i));
+const onsets = {};                                        // letter -> its blocks, one per vowel sign
+D.stim.forEach((s, i) => { if (s.g === "onset") { const c = s.n.length > 1 ? s.n[0] : "∅"; (onsets[c] = onsets[c] || []).push(i); } });
+function rivals(i, h) {
+  const k = D.sizes.indexOf(h), r = D.stim[i].r, o = bySet[D.stim[i].s].filter(j => j !== i).sort((a, b) => r[b][k] - r[a][k]);
+  return o.slice(0, 3).concat(shuffle(o.slice(3)).slice(0, 2));
+}
+function plan(times) {
+  const out = [];
+  for (const h of D.sizes) for (let n = 0; n < times; n++) {
+    const add = (g, i, o) => out.push({g, i, h, opts: shuffle([i, ...o])});
+    for (const c in onsets) { const i = pick(onsets[c]); add("onset", i, rivals(i, h)); }
+    const full = Object.values(onsets).filter(a => a.length === 6);
+    for (let v = 0; v < 12; v++) { const a = pick(full); add("vowel", a[v % 6], a.filter(j => j !== a[v % 6])); }
+    const slot = (g, n) => { const S = Object.keys(bySet).filter(k => D.stim[bySet[k][0]].g === g);
+      for (let v = 0; v < n; v++) { const a = bySet[pick(S)], i = a[v % a.length]; add(g, i, a.filter(j => j !== i)); } };
+    slot("medial", 10); slot("coda", 12);
+    const st = Object.keys(D.stim).map(Number).filter(i => D.stim[i].g === "stack");
+    for (let v = 0; v < 6; v++) { const i = pick(st); add("stack", i, rivals(i, h)); }
+  }
+  for (const h of D.sizes) shuffle(out.filter(t => t.h === h)).forEach((t, k) => { t.pos = k % 3; });      // left, middle, right equally often
+  return shuffle(out);
+}
+function neighbours(t) {                                  // common blocks by use, never one of the shapes on offer
+  const same = JSON.stringify, ban = new Set(t.opts.map(i => same(D.stim[i].l)));
+  const ok = D.near.map((g, i) => i).filter(i => !ban.has(same(D.near[i].l)));
+  const draw = () => { let u = Math.random() * ok.reduce((a, i) => a + D.near[i].n, 0); for (const i of ok) if ((u -= D.near[i].n) <= 0) return i; return ok[0]; };
+  return [draw(), draw()];
+}
+
+// three right in a row = shorter, one wrong = longer; settles where about 79% are right. One staircase per size, in screen frames
+class Stair {
+  constructor(ms) { this.n = Math.max(1, Math.round(ms / frameMs)); this.ok = 0; }
+  next(right) {
+    if (!right) { this.ok = 0; this.n = Math.min(Math.round(1000 / frameMs), Math.max(this.n + 1, Math.round(this.n * 1.25))); }
+    else if (++this.ok === 3) { this.ok = 0; this.n = Math.max(1, Math.min(this.n - 1, Math.round(this.n / 1.25))); }
+  }
+}
+class SizeStair {                                         // the same rule on the letter height
+  constructor() { this.k = LADDER.indexOf(11); this.ok = 0; }
+  next(right) { if (!right) { this.ok = 0; this.k = Math.max(0, this.k - 1); } else if (++this.ok === 3) { this.ok = 0; this.k = Math.min(LADDER.length - 1, this.k + 1); } }
+}
+let answer = null, stopped = false;
+async function trial(t, frames, feedback) {
+  $("opts").replaceChildren(); $("ask").textContent = "";
+  const still = t.mode === "still", place = ["on the left", "in the middle", "on the right"][t.pos]; let t0 = 0, t1 = 0;
+  if (still) { stage.clearRect(0, 0, SW, SH); show(t); cue(t.pos); } else {
+  marks(); await wait(550 + rnd(250));
+  if (stopped) return null;
+  await frame(); show(t);
+  t0 = await frame(); t1 = t0;                  // t0: the frame after drawing; the flash lasts until the mask replaces it
+  for (let k = 1; k < frames; k++) t1 = await frame();
+  stage.clearRect(0, 0, SW, SH); mask(t.h); if (t.mode === "any") cue(t.pos);
+  t1 = await frame();
+  await wait(200); stage.clearRect(0, 0, SW, SH); if (t.mode === "any") cue(t.pos);
+  }
+  if (stopped) return null;
+  $("ask").textContent = still ? `Which one is ${place}?` : t.mode === "any" ? `Which one was ${place}?` : t.mode === "middle" ? "Which one was in the middle?" : "Which one was it?";
+  const asked = performance.now();
+  t.opts.forEach((i, k) => {
+    const b = document.createElement("button"), n = document.createElement("kbd");
+    b.setAttribute("aria-label", "Shape " + (k + 1)); n.textContent = k + 1;
+    const c = big(i, 46), w = parseFloat(c.style.width); if (w > 106) { c.style.height = parseFloat(c.style.height) * 106 / w + "px"; c.style.width = "106px"; }
+    b.append(c, n); b.onclick = () => answer && answer(k); $("opts").append(b);
+  });
+  const k = await new Promise(r => { answer = r; }); answer = null;
+  if (k === null) return null;
+  const right = t.opts[k] === t.i;
+  if (feedback) {
+    const b = $("opts").children; b[t.opts.indexOf(t.i)].className = "good"; if (!right) b[k].className = "bad";
+    $("ask").textContent = right ? "Right." : "Not this time. It was the green one."; await wait(1100);
+  }
+  return {pick: t.opts[k], right, ms: still ? null : Math.round(t1 - t0), rt: Math.round(performance.now() - asked)};
+}
+async function run() {
+  stopped = false; $("home").hidden = true; $("run").hidden = false; stage = canvas($("stage"), SW, SH);
+  const ts = []; for (let k = 0; k < 21; k++) ts.push(await frame());
+  const gaps = ts.slice(1).map((t, i) => t - ts[i]).sort((a, b) => a - b); frameMs = Math.max(3, gaps[10]);
+  const mode = $("mode").value, still = mode === "still", speed = mode === "speed", size = new SizeStair(), make = t => Object.assign(t, {mode, pos: mode === "any" || still ? t.pos : 1, dx: Math.random() / (window.devicePixelRatio || 1), f: mode === "alone" ? null : neighbours(t)});
+  $("sample").hidden = $("yn").hidden = !speed; $("opts").hidden = speed; $("ask").textContent = "";
+  const practice = (speed ? speedPlan : plan)(1).slice(0, 6);
+  for (let k = 0; k < 6 && !stopped; k++) {
+    $("prog").textContent = `Practice ${k + 1} of 6`;
+    practice[k].h = [22, 22, 16, 16, 11, 11][k];
+    if (speed) await speedTrial(make(practice[k]), true); else await trial(make(practice[k]), Math.round([600, 500, 500, 400, 400, 300][k] / frameMs), true);
+  }
+  const ses = {id: Date.now().toString(36) + rnd(1e6).toString(36), who: $("who").value.trim(), date: new Date().toISOString(), set: D.set, signs: D.signs, mode,
+    dpr: window.devicePixelRatio || 1, screen: [screen.width, screen.height], frame: +frameMs.toFixed(2)};
+  const list = (speed ? speedPlan : plan)(+$("len").value), st = Object.fromEntries(D.sizes.map(h => [h, new Stair(mode === "any" ? 400 : 250)]));
+  if (!stopped) {
+    $("opts").replaceChildren(); $("ask").textContent = "Practice is over. The test starts now.";
+    await wait(1800);
+  }
+  for (let k = 0; k < list.length && !stopped; k++) {
+    if (speed && k && k < list.length - 5 && k % Math.ceil(list.length / 3) === 0) {
+      $("ask").textContent = "Short break. Press either button when you are ready."; if (await new Promise(r => { answer = r; }) === null) break; answer = null;
+    }
+    const t = make(list[k]), n = speed ? 0 : st[t.h].n; if (still) t.h = LADDER[size.k]; $("prog").textContent = `${k + 1} of ${list.length}`;
+    const a = speed ? await speedTrial(t, false) : await trial(t, n, false); if (!a) break;
+    // a flash the browser held on screen too long is kept but marked, and does not move the staircase
+    const late = !still && !speed && Math.abs(a.ms - n * frameMs) > .6 * frameMs; if (still) size.next(a.right); else if (!late && !speed) st[t.h].next(a.right);
+    if (!sessions.includes(ses)) sessions.push(ses);
+    trials.push({ses: ses.id, k, g: t.g, h: t.h, seen: t.i, pick: a.pick, opts: t.opts, near: t.f, pos: t.pos, ...(speed ? {sample: t.sample, said: a.said} : {}), plan: still || speed ? null : Math.round(n * frameMs), ms: a.ms, late, rt: a.rt});
+    store();
+  }
+  $("run").hidden = true; $("home").hidden = false; results(); $("res").scrollIntoView();
+}
+function stop() { stopped = true; if (answer) answer(null); }
+$("mode").onchange = () => { const m = $("mode").value; $("how1").textContent = HOW[m][0]; $("how2").textContent = HOW[m][1] || FAST;
+  $("keys").textContent = m === "speed" ? "Answer with the arrow keys, ← different and → same, or the buttons. Use the same way throughout, keys if you can: they are quicker and steadier." : "Answer with a click, a tap or the keys 1–6.";
+  for (const o of $("len").options) o.textContent = `${(m === "speed" ? speedPlan : plan)(+o.value).length} questions`; results(); }; $("go").onclick = run; $("stop").onclick = stop;
+document.addEventListener("keydown", e => {
+  if ($("run").hidden) return;
+  if (e.key === "Escape") stop();
+  if (!$("yn").hidden) { if (answer && !e.repeat && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); answer(e.key === "ArrowRight"); } return; }
+  const b = $("opts").children[+e.key - 1]; if (b && answer) { e.preventDefault(); b.click(); }
+});
+
+// ---------- answer time: is the small block the large shape? ----------
+const BASE = 22;                                          // an easy size: what an answer costs before small print makes it harder
+function speedPlan(times) {
+  const all = plan(times), easy = shuffle(plan(1)).slice(0, 16 * times).map(t => Object.assign(t, {h: BASE}));
+  const out = [];
+  for (const h of [...D.sizes, BASE]) shuffle((h === BASE ? easy : all).filter(t => t.h === h)).forEach((t, k) => {
+    t.pos = 1; t.sample = k % 5 < 2 ? t.i : pick(t.opts.filter(o => o !== t.i));       // 2 in 5 the same; more of the others, since they tell which pairs are alike
+    t.opts = t.sample === t.i ? [t.i] : [t.sample, t.i]; out.push(t); });
+  return shuffle(out);
+}
+async function speedTrial(t, feedback) {
+  $("ask").textContent = ""; $("sample").replaceChildren(big(t.sample, 64)); marks();
+  await wait(800 + rnd(500));                             // uneven, so that nobody answers to a rhythm
+  if (stopped) return null;
+  await frame(); show(t); const t0 = await frame();
+  const said = await new Promise(r => { answer = r; }), rt = performance.now() - t0; answer = null;
+  if (said === null) return null;
+  const right = said === (t.sample === t.i);
+  if (feedback) { $("ask").textContent = right ? "Right." : t.sample === t.i ? "Not this time. They were the same." : "Not this time. They were different."; await wait(1000); }
+  $("sample").replaceChildren(); stage.clearRect(0, 0, SW, SH); await wait(250);
+  return {said, right, rt: Math.round(rt), pick: said ? t.sample : t.i};
+}
+$("no").onclick = () => answer && answer(false); $("yes").onclick = () => answer && answer(true);
+
+function speedResults(T, box) {
+  const ok = t => t.said === (t.sample === t.seen), fair = t => t.rt >= 200 && t.rt <= 8000, U = T.filter(fair);
+  if (U.length < T.length) { const o = el("p", `${T.length - U.length} answers under 0.2 or over 8 seconds are left out.`); o.className = "soft"; box.append(o); }
+  // each reader against their own speed: the usual time of a run at a size, right answers only
+  const usual = {}, by = {}; for (const t of U) if (ok(t)) (by[t.ses + "/" + t.h] = by[t.ses + "/" + t.h] || []).push(t.rt);
+  for (const k in by) usual[k] = median(by[k]);
+  const runs = [...new Set(U.map(t => t.ses))], sec = ms => (ms / 1000).toFixed(2) + " s";
+  const mid = h => { const a = runs.map(s => usual[s + "/" + h]).filter(Boolean); return a.length ? median(a) : null; };
+  const extra = h => { const a = runs.filter(s => usual[s + "/" + h] && usual[s + "/" + BASE]).map(s => usual[s + "/" + h] - usual[s + "/" + BASE]); return a.length ? Math.round(median(a)) : null; };
+  const kind = (u, g) => { const a = u.filter(t => t.g === g && ok(t)).map(t => t.rt / usual[t.ses + "/" + t.h]); if (a.length < 3) return "–"; const p = Math.round(100 * (median(a) - 1)); return (p > 0 ? "+" : p < 0 ? "−" : "") + Math.abs(p) + "%"; };
+  box.append(table(["Letter height", "Answers", "Usual time", "Against " + BASE + " px", "Right", ...Object.values(GROUPS)], [...D.sizes, BASE].filter(h => U.some(t => t.h === h)).map(h => {
+    const u = U.filter(t => t.h === h), e = extra(h);
+    return [h + " px", u.length, mid(h) ? sec(mid(h)) : "–", h === BASE || e === null ? "–" : (e < 0 ? "−" : "+") + Math.abs(e) + " ms", pct(u.filter(ok).length, u.length), ...Object.keys(GROUPS).map(g => kind(u, g))]; })));
+  const n = el("p", `The time against ${BASE} px is what small print costs; the rest is deciding and pressing. The last five columns compare each kind of sign with the usual time at that size. Only right answers are timed.`); n.className = "soft"; box.append(n);
+
+  const pairs = {};                                       // different shapes only: slow or wrong = alike. A wrong answer counts as twice the usual time
+  for (const t of U) if (t.sample !== t.seen && t.h !== BASE && usual[t.ses + "/" + t.h]) {
+    const a = part(t.g, t.seen), b = part(t.g, t.sample), k = t.g + "|" + [a, b].sort().join("|"), good = ok(t);
+    const p = pairs[k] = pairs[k] || {g: t.g, a: t.seen, b: t.sample, n: 0, bad: 0, cost: 0, like: 0, ts: []};
+    const q = t.rt / usual[t.ses + "/" + t.h]; p.n++; p.like += D.stim[t.seen].r[t.sample][near_(t.h)]; p.cost += good ? Math.log(q) : Math.LN2;
+    if (good) p.ts.push(q); else { p.bad++; p.a = t.seen; p.b = t.sample; }
+  }
+  const P = Object.values(pairs), worst = P.filter(p => p.n > 1 && p.cost > 0).sort((x, y) => y.cost / (y.n + 2) - x.cost / (x.n + 2)).slice(0, 12);
+  if (worst.length) {
+    const order = P.slice().sort((x, y) => y.like / y.n - x.like / x.n);
+    box.append(el("h2", "Hardest to tell apart"), table(["Pair", "Read as", "Kind", "Time against usual", "Wrong", "Simulated reader's rank"], worst.map(p => { const c = p.ts.length ? Math.round(100 * (median(p.ts) - 1)) : null;
+      return [el("span", null, big(p.a, 30), big(p.b, 30)), `${D.stim[p.a].n} / ${D.stim[p.b].n}`, GROUPS[p.g], c === null ? "–" : (c < 0 ? "−" : "+") + Math.abs(c) + "%", `${p.bad} of ${p.n}`, `${order.indexOf(p) + 1} of ${P.length}`]; })));
+    const m = el("p", "Slow and wrong answers both move a pair up; a wrong answer counts as twice the usual time. With only a few answers per pair, one slip or distraction can put a pair here. Rank 1 is the pair the simulated reader finds most alike."); m.className = "soft"; box.append(m);
+  }
+  if (U.length >= 300) { const Q = P.filter(p => p.n >= 3); if (Q.length > 9) box.append(el("p", `Agreement between people and the simulated reader over ${Q.length} pairs: ${spearman(Q.map(p => p.cost / p.n), Q.map(p => p.like / p.n)).toFixed(2)} (rank correlation; 1 = the same order, 0 = none). It stays well below 1, even for a perfect match, until each pair has been answered many times.`)); }
+  else box.append(el("p", "Agreement with the simulated reader is shown from 300 answers on."));
+}
+
+// ---------- results ----------
+const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "–";
+function el(tag, text, ...kids) { const e = document.createElement(tag); if (text != null) e.textContent = text; e.append(...kids); return e; }
+function table(head, rows) {
+  const t = el("table"); t.append(el("thead", null, el("tr", null, ...head.map(h => el("th", h)))));
+  t.append(el("tbody", null, ...rows.map(r => el("tr", null, ...r.map(c => c instanceof Node ? el("td", null, c) : el("td", c))))));
+  const w = el("div", null, t); w.className = "wrap"; return w;
+}
+const median = a => { a = a.slice().sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+const ranks = a => { const o = a.map((v, i) => [v, i]).sort((x, y) => x[0] - y[0]), r = [];
+  for (let i = 0; i < o.length;) { let j = i; while (j < o.length && o[j][0] === o[i][0]) j++; for (let k = i; k < j; k++) r[o[k][1]] = (i + j - 1) / 2; i = j; } return r; };
+function spearman(a, b) { const x = ranks(a), y = ranks(b), m = (a.length - 1) / 2; let p = 0, q = 0, s = 0;
+  x.forEach((v, i) => { p += (v - m) * (y[i] - m); q += (v - m) ** 2; s += (y[i] - m) ** 2; }); return p / Math.sqrt(q * s); }
+const part = (g, i) => { const n = D.stim[i].n; return g === "onset" ? (n.length > 1 ? n[0] : "∅") : g === "vowel" ? n[n.length - 1] : g === "medial" ? (n.length > 2 ? n[1] : "none")
+  : g === "coda" ? (n.length > 2 ? n[2] : "none") : n; };
+function results() {
+  const box = $("res"); box.replaceChildren();
+  $("save").hidden = $("clear").hidden = !trials.length;
+  const mode = $("mode").value, of = new Map(sessions.map(s => [s.id, s.mode || (s.alone ? "alone" : "middle")]));      // first version: no mode
+  const M = trials.filter(t => of.get(t.ses) === mode), T = M.filter(t => !t.late), late = M.length - T.length;
+  if (trials.length > M.length) { const o = el("p", `${trials.length - M.length} answers from another kind of test are not in these figures. Change the “Test” setting to see them.`); o.className = "soft"; box.append(o); }
+  if (!T.length) return;
+  const people = new Set(sessions.filter(s => of.get(s.id) === mode).map(s => s.who || s.id)).size, right = T.filter(t => mode === "speed" ? t.said === (t.sample === t.seen) : t.seen === t.pick).length;
+  box.append(el("h2", "Results so far"), el("p", `${T.length} answers from ${people} reader${people > 1 ? "s" : ""}, ${pct(right, T.length)} right.` + (late ? ` ${late} more are left out because the browser held the flash too long or too short.` : "")));
+  if (mode === "speed") { speedResults(T, box); return; }
+  const time = h => { const a = []; for (const s of sessions) { const u = T.filter(t => t.ses === s.id && t.h === h); if (u.length >= 30) a.push(median(u.slice(-Math.floor(u.length / 2)).map(t => t.ms))); } return a; };
+  if (mode === "still") {
+    const least = []; for (const s of sessions) { const u = T.filter(t => t.ses === s.id); if (u.length >= 40) least.push(median(u.slice(-Math.floor(u.length / 2)).map(t => t.h))); }
+    box.append(el("p", least.length ? `Smallest readable size: about ${median(least)} px letter height${least.length > 1 ? " (middle value of " + least.length + " runs)" : ""}. At that size about four in five answers are right.` : "The smallest readable size is shown after 40 answers in one run."));
+    box.append(table(["Letter height", "Answers", "Right", ...Object.values(GROUPS)], LADDER.filter(h => T.some(t => t.h === h)).map(h => { const u = T.filter(t => t.h === h);
+      return [h + " px", u.length, pct(u.filter(t => t.seen === t.pick).length, u.length), ...Object.keys(GROUPS).map(g => { const v = u.filter(t => t.g === g); return pct(v.filter(t => t.seen === t.pick).length, v.length); })]; })));
+  } else {
+  box.append(table(["Letter height", "Flash time needed", "Right", ...Object.values(GROUPS)], D.sizes.map(h => { const u = T.filter(t => t.h === h), a = time(h);
+    return [h + " px", a.length ? Math.round(median(a)) + " ms" : "not enough yet", pct(u.filter(t => t.seen === t.pick).length, u.length),
+      ...Object.keys(GROUPS).map(g => { const v = u.filter(t => t.g === g); return pct(v.filter(t => t.seen === t.pick).length, v.length); })]; })));
+  const note = el("p", "The flash time adjusts until about four in five answers are right, so compare the times between sizes, and the shares between kinds of sign. Guessing gives 17–20%."); note.className = "soft"; box.append(note);
+  if (D.sizes.some(h => time(h).some(m => m < 1.6 * frameMs))) box.append(el("p", "At least one reader reached the shortest flash this screen can show. Sitting farther away makes the test harder again."));
+  }
+
+  if (mode === "any") { const q = [0, 1, 2].map(k => { const u = T.filter(t => t.pos === k); return pct(u.filter(t => t.seen === t.pick).length, u.length); });
+    box.append(el("p", `Right by place: left ${q[0]}, middle ${q[1]}, right ${q[2]}. If one place is far ahead of the others, attention was probably on it.`)); }
+
+  const pairs = {};                                       // sign pair -> times offered together with one of them flashed, times mixed up
+  for (const t of T) for (const o of t.opts) if (o !== t.seen) {
+    const a = part(t.g, t.seen), b = part(t.g, o), k = t.g + "|" + [a, b].sort().join("|");
+    const p = pairs[k] = pairs[k] || {g: t.g, a: t.seen, b: o, n: 0, bad: 0, like: 0};
+    p.n++; p.like += D.stim[t.seen].r[o][near_(t.h)]; if (t.pick === o) { p.bad++; p.a = t.seen; p.b = o; }
+  }
+  const P = Object.values(pairs), worst = P.filter(p => p.bad > 1).sort((x, y) => y.bad / (y.n + 4) - x.bad / (x.n + 4)).slice(0, 12);
+  if (worst.length) {
+    const order = P.slice().sort((x, y) => y.like / y.n - x.like / x.n);
+    box.append(el("h2", "Most mixed up"), table(["Pair", "Read as", "Kind", "Mixed up", "Simulated reader's rank"], worst.map(p => [el("span", null, big(p.a, 30), big(p.b, 30)),
+      `${D.stim[p.a].n} / ${D.stim[p.b].n}`, GROUPS[p.g], `${p.bad} of ${p.n}`, `${order.indexOf(p) + 1} of ${P.length}`])));
+    const n2 = el("p", "Rank 1 is the pair the simulated reader finds most alike. A pair high in this table with a low rank is one the simulation missed."); n2.className = "soft"; box.append(n2);
+  }
+  if (T.length >= 300) { const Q = P.filter(p => p.n >= 3);
+    box.append(el("p", `Agreement between people and the simulated reader over ${Q.length} pairs: ${spearman(Q.map(p => p.bad / p.n), Q.map(p => p.like / p.n)).toFixed(2)} (rank correlation; 1 = the same order, 0 = none). It stays well below 1, even for a perfect match, until each pair has been offered many times.`)); }
+  else box.append(el("p", `Agreement with the simulated reader is shown from 300 answers on.`));
+}
+function store() { try { localStorage.setItem(KEY, JSON.stringify({sessions, trials})); } catch (e) { $("msg").textContent = "This browser does not keep the results. Download them before you close the page."; } }
+function merge(d) {
+  if (!d || !Array.isArray(d.sessions) || !Array.isArray(d.trials)) throw Error("not a results file of this test");
+  if (d.sessions.some(s => s.set !== D.set || s.signs !== D.signs)) throw Error("made with another letter set");
+  if (d.trials.some(t => !D.stim[t.seen] || !D.stim[t.pick] || !Array.isArray(t.opts) || t.opts.some(o => o !== t.seen && !(D.stim[t.seen].r[o])))) throw Error("its blocks do not match this page");
+  const have = new Set(trials.map(t => t.ses + "/" + t.k)), ids = new Set(sessions.map(s => s.id));
+  sessions.push(...d.sessions.filter(s => !ids.has(s.id)));
+  const add = d.trials.filter(t => !have.has(t.ses + "/" + t.k)); trials.push(...add); return add.length;
+}
+$("save").onclick = () => {
+  const names = D.stim.map(s => s.n), a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({sessions, trials: trials.map(t => ({...t, seen_name: names[t.seen], pick_name: names[t.pick]}))}, null, 1)], {type: "application/json"}));
+  a.download = `flash_test${D.set}_${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+};
+$("load").onclick = () => $("file").click();
+$("file").onchange = async e => { const said = [];
+  for (const f of e.target.files) try { said.push(`${f.name}: ${merge(JSON.parse(await f.text()))} answers added.`); } catch (x) { said.push(`${f.name} was not added: ${x.message}.`); }
+  e.target.value = ""; store(); results(); $("msg").textContent = said.join(" "); };
+$("clear").onclick = () => { if (confirm("Delete all results in this browser? Download them first if you want to keep them.")) { trials = []; sessions = []; store(); results(); } };
+try { const s = localStorage.getItem(KEY); if (s) merge(JSON.parse(s)); } catch (e) { $("msg").textContent = "Earlier results in this browser could not be read: " + e.message; }
+{ const r = window.devicePixelRatio || 1; $("screen").textContent = r === 1 ? "" : `This screen draws ${+r.toFixed(2)} device pixels per page pixel, so small letters look sharper or larger than on a plain screen. The results record this.`; }
+$("mode").onchange();
+</script>
+</body>
+</html>
