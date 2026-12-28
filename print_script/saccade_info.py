@@ -237,12 +237,61 @@ def stack_w(coda):
 SLOT_GAP = float(os.environ.get("SLOT_GAP", 0))           # clear space (letter widths) between the onset and its medial / coda column (2026-12-28)
 
 
+# SLOT_CLEAR (letter heights; 2026-12-28, dense blocks): least white between the onset's ink and the ink of its medial / coda column. The column
+# moves right only where the shapes need it (right stems: nyor, byen, fran), never closer than SLOT_GAP. 0 = the fixed gap
+SLOT_CLEAR = float(os.environ.get("SLOT_CLEAR", 0))
+STACK_MED_H = float(os.environ.get("STACK_MED_H", SIDE_MED_H))   # height of a medial that stands above a coda
+SLOT_PEN = .115                                          # pen width, letter heights (script_sheet.py)
+_GAPS = {}
+
+
+def _ink(lines, w, y0=0., yh=1., x0=0.):
+    """Points every .02 letter heights along strokes given in a box w letter widths wide; x, y in letter heights."""
+    o = []
+    for l in lines:
+        for (ax, ay), (bx, by) in zip(l, l[1:]):
+            a, b = ((x0 + ax * w) * ASPECT, y0 + ay * yh), ((x0 + bx * w) * ASPECT, y0 + by * yh)
+            o.append(np.linspace(a, b, max(2, int(math.dist(a, b) / .02) + 1)))
+    return np.concatenate(o)
+
+
+def slot_push(stk):
+    """How far the coda stk lifts the medial above it (letter heights), before the limit of the vowel zone."""
+    top = min((l[0][1] - HR.blob_radius(l)) if HR.is_blob(l) else min(yy for _, yy in l)
+              for l in (n_lines(stack_w(stk)) if stk == "n" and DISC_MODE else CODA[stk]))
+    return max(0., STACK_MED_H - (top - FP_SLOT_SEP))
+
+
+def slot_gap(key):
+    """Letter widths between the onset's box and its medial / coda column."""
+    if not SLOT_CLEAR:
+        return SLOT_GAP
+    if key not in _GAPS:
+        stk = next((m[2:] for m in key[1] if m.startswith("c:")), None)
+        med = next((m for m in key[1] if m in SIDE_MED), None)
+        col = [_ink(CODA[stk], stack_w(stk))] if stk else []
+        if med:
+            h, up = (STACK_MED_H, slot_push(stk)) if stk else (SIDE_MED_H, 0.)
+            col.append(_ink(SIDE_MED[med], .76 * SIDE_MED_W, -up, h, .12 * SIDE_MED_W))
+        wl, gap = LET_W.get(key[0], 1.), SLOT_GAP
+        if col:
+            on, col = _ink(LET[key[0]], wl), np.concatenate(col)
+            dy = on[:, None, 1] - col[None, :, 1]
+            dx = (wl * ASPECT + col[None, :, 0]) - on[:, None, 0]      # at gap 0
+            need = (SLOT_CLEAR + SLOT_PEN) ** 2 - dy ** 2
+            hit = need > 0
+            if hit.any():
+                gap = max(gap, float((np.sqrt(need[hit]) - dx[hit]).max()) / ASPECT)
+        _GAPS[key] = gap
+    return _GAPS[key]
+
+
 def block_w(key):
     """Width of a block type in letter widths (narrow onsets narrower; wider with a side medial)."""
     wl = LET_W.get(key[0], 1.)
     if any(m.startswith("c:") for m in key[1]) and SIDE_CFG[0]:
-        return wl + SLOT_GAP + stack_w(next(m[2:] for m in key[1] if m.startswith("c:")))
-    return wl + SLOT_GAP + SIDE_MED_W if any(m in SIDE_MED for m in key[1]) and SIDE_CFG[0] else wl
+        return wl + slot_gap(key) + stack_w(next(m[2:] for m in key[1] if m.startswith("c:")))
+    return wl + slot_gap(key) + SIDE_MED_W if any(m in SIDE_MED for m in key[1]) and SIDE_CFG[0] else wl
 
 
 SIDE_CFG = [False]                                       # set per table build: side medials on for this config
@@ -1404,7 +1453,7 @@ def block_glyph(key, h, scale):
     c, marks = key
     z = zone(h, scale)
     rows = 1 + 2 * z
-    u, wl = block_w(key), LET_W.get(c, 1.)
+    u, wl, gap = block_w(key), LET_W.get(c, 1.), slot_gap(key)
     tr = lambda ls: [[(x * wl / u, (y + z) / rows) for x, y in l] for l in ls]
     out = tr(LET[c])
     sign_out = []
@@ -1414,22 +1463,20 @@ def block_glyph(key, h, scale):
     stk = next((m[2:] for m in marks if m.startswith("c:")), None)
     if stk:                                           # coda in the medial's column, medial pushed up over it
         cw = stack_w(stk)
-        top = min((l[0][1] - HR.blob_radius(l)) if HR.is_blob(l) else min(yy for _, yy in l)
-                  for l in (n_lines(cw) if stk == "n" and DISC_MODE else CODA[stk]))
-        push = min(max(0., SIDE_MED_H - (top - FP_SLOT_SEP)), z - .005)   # the zone above the letter holds it
+        push = min(slot_push(stk), z - .005)              # the zone above the letter holds it
     for mk in marks:
         if SIGNS and mk in ("i", "e", "o", "u", "zero", "-n", "ay", "aw"):
             continue                              # drawn as headline signs
         if mk.startswith("c:"):
-            out += [[((wl + SLOT_GAP + x * cw) / u, (y + z) / rows) for x, y in l]
+            out += [[((wl + gap + x * cw) / u, (y + z) / rows) for x, y in l]
                     for l in (n_lines(cw) if mk == "c:n" and DISC_MODE else CODA[mk[2:]])]
         elif stk and mk in SIDE_MED and SIDE_CFG[0]:
-            out += [[((wl + SLOT_GAP + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H - push + z) / rows) for x, y in l]
+            out += [[((wl + gap + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * STACK_MED_H - push + z) / rows) for x, y in l]
                     for l in SIDE_MED[mk]]
         elif mk == "-nc":                               # -n over the block's right side, coda zone (N_OVERLAP)
             out += [[((wl - N_THIN_W * RWF + x * N_THIN_W * RWF) / u, (y + z) / rows) for x, y in l] for l in n_lines(N_THIN_W * RWF)]
         elif mk in SIDE_MED and SIDE_CFG[0]:
-            out += [[((wl + SLOT_GAP + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H + z) / rows) for x, y in l]
+            out += [[((wl + gap + .12 * SIDE_MED_W + .76 * SIDE_MED_W * x) / u, (y * SIDE_MED_H + z) / rows) for x, y in l]
                     for l in SIDE_MED[mk]]
         else:
             out += tr(place(*MARKS[mk], h, scale, 0))

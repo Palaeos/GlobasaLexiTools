@@ -913,3 +913,10 @@ Pool _t12p = tier 1 + 1,105 half-stroke letters filtered by looks / ancestry (qu
 
 ### Confirmation of y1g2 (2026-12-28; 6 seeds, new syllable seams)
 Saccades vs y1: 9 px -1.0% (-1.6..-.4), 11 px -1.0% (-1.8..-.3). Per 100 words at .95 / .99, y1g2: 64.2 / 71.6 (9 px), 58.0 / 64.9 (11 px); y1: 64.4 / 73.0, 58.8 / 65.3. Not worse at either size; the gain is under the 2-3% that the reader's corner assumption alone moves. Baseline for later comparisons: out/saccade_info_seam9_y1g2.json, _seam11_y1g2.json.
+
+### Dense blocks (2026-12-28)
+Blocks with a medial and a coda are 1.1% of all blocks (syon, swal, nyan, nyor ...), so the saccade score cannot see them; measured with runs/dense_blocks.py (white space between the parts, reader confusions, picture). The column now moves by the white between the ink, not by a fixed gap: **SLOT_CLEAR** .14 letter heights (never closer than SLOT_GAP), **STACK_MED_H** .32 (medial above a coda, .36 without one), **SLOT_SEP** .24 (medial over coda; was .2). Defaults in runs/sac2.sh; SLOT_CLEAR=0 STACK_MED_H=.36 SLOT_SEP=.2 = the old drawing.
+- Least white (letter heights): letter to coda .035 -> .140, letter to medial .080 -> .140, medial to coda .085 -> .125, vowel sign to medial .138 -> .148. Mean width of a dense block 1.07 -> 1.11.
+- Confusions were never the problem (worst 9 px pair tran / tral .008) and do not change. SLOT_CLEAR .18 with STACK_MED_H .30: airier, 1.16 wide, tran / tyan .010.
+- Saccades, 6 seeds, vs the old drawing: 9 px 0.0% (-.7..+.6), 11 px -.1% (-.9..+.6). Baseline: out/saccade_info_seam9_y1g2n.json, _seam11_y1g2n.json.
+- Slots, order and stacking are unchanged.
