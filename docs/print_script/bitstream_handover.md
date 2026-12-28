@@ -898,3 +898,7 @@ Read the 2026-12-28 entries in DECISIONS.md first. Scripts: print_script/runs/ (
 ### Confirmation of y1 (2026-12-28; 6 seeds, current signs, SLOT_GAP .2)
 Saccades vs b03: 9 px y1 +.7% (-.3..+1.7), e20 -1.3% (-2.1..-.5); 11 px y1 +.9% (+.1..+1.7), e20 -1.3% (-2.2..-.5). So y1 is about 2% behind e20, inside the 2-3% that the corner assumption alone moves; y1 stays the base on looks and ancestry (user's choice). Saccades per 100 words, y1: 64.5 / 72.4 (9 px), 59.0 / 65.4 (11 px) at .95 / .99.
 Open: b + h nearly doubles a stem (rubahe); punctuation unscored; tier 2 (half strokes).
+
+### Facing stems and punctuation (2026-12-28)
+- **STEM_KERN** .12 letter heights wherever two upright strokes face each other inside a word (saccade_info.facing; the -n bar counts as a stem): rubahe, jandan, denpul. y1, 2 seeds: 9 px +.9% (-.1..+1.8), .06: +.6%; 11 px -.4% (-1.5..+.7). Default in runs/sac2.sh.
+- **Punctuation** (runs/punct_check.py: reader misreads of the marks against every block type with >= 5 occurrences, the codas and each other, 9 and 11 px): against letters the worst is ) / ( with the -n bar, .026 / .024 at 9 px (90% of blocks have a worst rival of .049 or less). Among the marks only ( with ) .30 (each other's half turn) and , with ' .12. No change needed. Still not in the saccade score. The marks were checked at their place on the line, not next to every neighbour.

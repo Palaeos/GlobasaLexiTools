@@ -382,6 +382,20 @@ def joinable(g1, g2):
     return overlap(stems(g1[0], g1[1], 1.), stems(g2[0], g2[1], 0.)) > .02
 
 
+# STEM_KERN (letter heights; 2026-12-28): extra space where two upright strokes face each other inside a word (b + h in rubahe, the -n bar + d
+# in jandan): without it they read as one double stem
+STEM_KERN = float(os.environ.get("STEM_KERN", 0))
+
+
+def facing(g1, g2):
+    """Two neighbouring glyphs (kind, type) with upright strokes facing over at least half a letter height. A block with a slot medial / stacked
+    coda ends in that slot, not in its onset's right stem; the thin -n bar counts as a stem on both sides."""
+    bar = lambda g: g[0] == "coda" and g[1] in ("n", "n_thin")
+    slot = g1[0] == "full" and any(m.startswith("c:") or m in SIDE_MED for m in g1[1][1])
+    r = [(.4, 1.)] if bar(g1) else [] if slot else stems(g1[0], g1[1], 1.)
+    return overlap(r, [(.4, 1.)] if bar(g2) else stems(g2[0], g2[1], 0.)) >= .5
+
+
 def ligate(gs):
     """Runs of joinable glyphs as ligatures ("lig", ((kind, type), ...), letters); other glyphs unchanged."""
     out, run = [], [gs[0]] if gs else []
@@ -1436,7 +1450,10 @@ if os.environ.get("SHEET_DUMP"):
 
     def _word(w, els):
         g = [(k, t, l) for k, t, l in word_glyphs(w, els, _K, frozenset())]
-        return {"word": w, "glyphs": [dict(zip(("lines", "adv"), _draw(k, t)), kind=k, key=repr(t), latin=l) for k, t, l in g]}
+        o = [dict(zip(("lines", "adv"), _draw(k, t)), kind=k, key=repr(t), latin=l) for k, t, l in g]
+        for a, b, d_ in zip(g, g[1:], o):
+            d_["adv"] += STEM_KERN * facing(a[:2], b[:2])
+        return {"word": w, "glyphs": o}
 
     _txt = [_word(w, e) for w, e in list(zip(WORDS, ELEMS))[:int(os.environ.get("SHEET_WORDS", 70))]]
     # the preview text keeps headings, paragraphs and punctuation (user, 2026-12-28): SHEET_TEXT = a Markdown page (Doxo), about SHEET_WORDS
@@ -1571,7 +1588,7 @@ def derivative_tables(config, marks_spec, h, scale, ligs=()):
     out = {"ends": np.array(ends), "types": types, "letters": np.array([l for _, _, l in seq], float),
            "wf": wf, "info": np.concatenate([info_b, info_c], 2), "n_ligs": len(stypes),
            "pc": np.concatenate([pc_b, pc_c], 2), "cx": cx, "amp": amp_matrix(cx), "grid": grid,
-           "btypes": btypes, "ctypes": ctypes, "z": z, "spell": sp, "conf": make_conf([b_part, c_part]),
+           "btypes": btypes, "stypes": stypes, "ctypes": ctypes, "z": z, "spell": sp, "conf": make_conf([b_part, c_part]),
            "tidx": tidx, "K": K, "ligs": frozenset(ligs), "parts": (b_part, c_part)}
     if INNER_CROWD:                       # part centres in letter heights (the derivative's size unit)
         out["inner"] = CF.inner_pairs(
@@ -1650,6 +1667,18 @@ def fast_ctx(T, h, x, wd, pitch_px, eff_of, key):
     return FAST_CTX[key]
 
 
+def stem_gaps(T, h):
+    """Extra px after every glyph of the text (0 at word ends)."""
+    if not STEM_KERN:
+        return 0.
+    names = [("full", t) for t in T["btypes"]] + [("lig", t) for t in T["stypes"]] + [("coda", t) for t in T["ctypes"]]
+    M = np.array([[facing(a, b) for b in names] for a in names])
+    g = np.zeros(len(T["types"]))
+    g[:-1] = M[T["types"][:-1], T["types"][1:]] * STEM_KERN * h
+    g[T["ends"] - 1] = 0
+    return g
+
+
 def derivative_scores(T, h, bearing_em, pitch_em, info=None, amp=None, degrade=(1., 1.), words=False, fast=False):
     """fast: crowd_fast scorer (bits, letters, glyphs >= 80% only; geometry cached), for screening and search."""
     global INNER_TAB
@@ -1660,6 +1689,7 @@ def derivative_scores(T, h, bearing_em, pitch_em, info=None, amp=None, degrade=(
     adv = wd + bearing_em * em + .1 * em                   # .1 em: the bearing used by the mark optimiser layout
     gaps = np.zeros(len(wd))
     gaps[T["ends"][:-1]] = SPACE_EM * em
+    gaps[1:] += np.broadcast_to(stem_gaps(T, h), len(wd))[:-1]              # gaps[k] = space before glyph k
     left = np.cumsum(adv + gaps) - adv
     x = left + wd / 2
     unit_h = 16 * EM_PER_H
@@ -1668,7 +1698,7 @@ def derivative_scores(T, h, bearing_em, pitch_em, info=None, amp=None, degrade=(
     if info is None:
         info = T["info_ctx"] if INFO_MODE == "word" else T["info"]
     if fast and not words:
-        key = (h, bearing_em, pitch_em, T["wf"][T["types"]].tobytes(), T["ends"].tobytes())
+        key = (h, bearing_em, pitch_em, T["wf"][T["types"]].tobytes(), T["ends"].tobytes(), STEM_KERN)
         ctx = fast_ctx(T, h, x, wd, pitch_em * em, eff_of, key)
         return CF.score(MODEL, ctx, T["amp"] if amp is None else amp, info, T["pc"], T["grid"], T["letters"], degrade,
                         T["types"], info_idx=info_idx)
@@ -1893,6 +1923,7 @@ if "saccades" in SECTIONS:
                 adv = wd + rw["extra_bearing_em"] * em + .1 * em
                 gaps = np.zeros(len(wd))
                 gaps[T["ends"][:-1]] = SPACE_EM * em
+                gaps[1:] += np.broadcast_to(stem_gaps(T, h), len(wd))[:-1]
                 x = np.cumsum(adv + gaps) - adv + wd / 2
                 if "cellP" not in T:
                     T["cellP"] = cell_P(list(T["parts"]), T["grid"])
