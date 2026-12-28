@@ -894,3 +894,7 @@ Read the 2026-12-28 entries in DECISIONS.md first. Scripts: print_script/runs/ (
 - **y**: `SCAN_LETTER=y` with EVAL_FROM lists every codeword for one letter, the others fixed. Set **y1** = k1 with y [af][de][di][ef]~ (awkwardness .5 instead of 3.3; descent .78 instead of .24). 9 px vs k1: y1 +1.5% (.3..2.6), y2 +2.5, y3 +1.3 (.1..2.5), y4 +2.1.
 - **SLOT_GAP** .2 letter widths between onset and medial column: +.1% (-1.0..+1.0); default in runs/sac2.sh.
 - Weight .6 and 11 px results for y1: out/saccade_info_q0.6_y1.json, _q0.6_y3, _r11_y1gap vs _r11_k1.
+
+### Confirmation of y1 (2026-12-28; 6 seeds, current signs, SLOT_GAP .2)
+Saccades vs b03: 9 px y1 +.7% (-.3..+1.7), e20 -1.3% (-2.1..-.5); 11 px y1 +.9% (+.1..+1.7), e20 -1.3% (-2.2..-.5). So y1 is about 2% behind e20, inside the 2-3% that the corner assumption alone moves; y1 stays the base on looks and ancestry (user's choice). Saccades per 100 words, y1: 64.5 / 72.4 (9 px), 59.0 / 65.4 (11 px) at .95 / .99.
+Open: b + h nearly doubles a stem (rubahe); punctuation unscored; tier 2 (half strokes).
