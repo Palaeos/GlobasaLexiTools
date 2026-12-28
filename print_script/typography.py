@@ -9,6 +9,7 @@ with the line, corners sharp) | soft (flat, every corner a little rounded) |
 serif (Latin: thick and thin strokes, feet on free ends) | song (Hanzi Song / Mincho: thin bars with a triangle at the right, heavy uprights
 with a slanted start, tapering slants); vowel signs and punctuation stay plain (user, 2026-12-06: serifs never imitate marks). Usage: typography.py dump.json out.json"""
 import ast
+import copy
 import json
 import math
 import os
@@ -30,7 +31,22 @@ STYLE = {"serif": {"v": 1.12, "h": .62, "fall": (1.06, 1.06), "rise": (.7, .7), 
          "song": {"v": 1.15, "h": .55, "fall": (.55, 1.2), "rise": (1.05, .45), "deco": "song"}}
 SOFT = .022                                        # soft: blur before the ink is cut at half grey, letter heights
 ENDS = os.environ.get("ENDS", "flat")             # flat = the standard, song = the book style (user, 2026-12-28)
+# weights by size, as shares of the pen (larger type a thinner pen, small type a sturdier one; Song needs more than flat for the same colour);
+# headings and emphasis stand in the other style
+_W = {"flat": (.96, 1.06, 1.3), "song": (.88, .95, 1.1)}.get(ENDS, (.88, .95, 1.2))        # title, heading, emphasis
+KIND_W = {"title": float(os.environ.get("TITLE_W", _W[0])), "heading": float(os.environ.get("HEAD_W", _W[1]))}
+SMALL_W = float(os.environ.get("SMALL_W", 1.1))
+OTHER = os.environ.get("HEAD", {"flat": "song", "song": "flat"}.get(ENDS, ENDS))
+EMPH = set(os.environ.get("EMPH", "").split(",")) - {""}       # words to emphasise in a sample (no slanted italic: the letters differ by their slants)
+WEIGHT = [1.]
 STEPS = set(os.environ.get("STEPS", "weight,shoot,marks,space").split(","))
+
+
+def pens(sign=False):
+    """The pen table in force: finish and weight."""
+    S = PLAIN if sign else STYLE.get(ENDS, PLAIN)
+    k = WEIGHT[0]
+    return {q: v if q == "deco" else tuple(k * w for w in v) if isinstance(v, tuple) else k * v for q, v in S.items()}
 
 
 def is_dot(l):
@@ -295,7 +311,7 @@ def finished(ls, sign=False, size=1., bare=False):
     """The strokes in the chosen finish; sign = vowel signs and punctuation, which stay plain; bare = no feet (medials: l with feet looks like z)."""
     if ENDS == "round":
         return ls
-    return flat_ends([[(*p[:2], p[2] if len(p) > 2 else 1.) for p in l] for l in ls], PLAIN if sign else dict(STYLE.get(ENDS, PLAIN), **({"deco": None} if bare else {})), size)
+    return flat_ends([[(*p[:2], p[2] if len(p) > 2 else 1.) for p in l] for l in ls], pens(sign=True) if sign else dict(pens(), **({"deco": None} if bare else {})), size)
 
 
 def paint(img, lines, X, Y, h, soft=False):
@@ -347,7 +363,7 @@ def edges(P):
 class Shape:
     def __init__(self, glyph, n_on):
         own = glyph["lines"]
-        S = STYLE.get(ENDS, PLAIN)
+        S = pens()
         on = weighted(own[:n_on], S) if n_on else []
         rest = own[n_on:]
         above = [l for l in rest if n_on and max(p[1] for p in l) < 0 and min(p[0] for p in l) < glyph["on_adv"] - .02]
@@ -358,7 +374,7 @@ class Shape:
             w = weighted(side, S)
             tops = sorted({round(min(p[1] for p in l), 3) for l in w})
             s = shoot(w, tops[0], round(max(p[1] for l in w for p in l), 3)) if len(tops) else w
-        m = weighted(above) if above else []
+        m = weighted(above, pens(sign=True)) if above else []
         self.shift = 0.
         if m and "marks" in STEPS:
             P = points(self.on)
@@ -372,13 +388,14 @@ class Shape:
         if S["deco"]:                              # the feet count in the spacing
             self.P = np.vstack([self.P] + [[(x, y, .001)] for l in self.out if len(l[0]) > 2 and l[0][2] < 0 for x, y, _ in l])
         L, R = edges(self.P)
+        self.near = np.unique(self.P.round(2), axis=0)                 # for the clearances: points .01 letter heights apart are enough
         self.left = np.minimum(L, L.min() + DEPTH).mean()              # mean white before the ink, from the box edge x = 0
         self.right = (self.adv - np.maximum(R, R.max() - DEPTH)).mean()
 
 
 def white(a, b, gap):
     """Least ink to ink distance of b standing gap after a: (letters, vowel signs)."""
-    P, Q = a.P[a.P[:, 0] > a.adv - .5], b.P[b.P[:, 0] < .5]
+    P, Q = a.near[a.near[:, 0] > a.adv - .5], b.near[b.near[:, 0] < .5]
     if not len(P) or not len(Q):
         return 9., 9.
     D = np.hypot(P[:, None, 0] - a.adv - gap - Q[None, :, 0], P[:, None, 1] - Q[None, :, 1]) - P[:, None, 2] - Q[None, :, 2]
@@ -386,7 +403,7 @@ def white(a, b, gap):
     return float(np.where(up, 9., D).min()), float(np.where(up, D, 9.).min())
 
 
-def refine(d):
+def refine(d, quiet=False):
     d_gap[0] = d["gap"]
     on = {o["onset"]: o for o in d["onsets"]}
     base = {(g["onset"], tuple(g["marks"])): g for g in d["glyphs"]}
@@ -413,8 +430,8 @@ def refine(d):
             for (a, b, g0), s in zip(pairs, area):
                 if (id(a), id(b)) not in kern:
                     kern[id(a), id(b)] = (1 - EVEN) * g0 + EVEN * (T - s)
-            mean = np.mean([max(kern[id(a), id(b)], least(a, b, g0)) for a, b, g0 in pairs])
-            lo, hi = (T, hi) if mean < old.mean() else (lo, T)
+            mean = 0. if not pairs else np.mean([max(kern[id(a), id(b)], least(a, b, g0)) for a, b, g0 in pairs])
+            lo, hi = (T, hi) if pairs and mean < old.mean() else (lo, T)
     new = []
     for t, w in zip(toks, words):
         for k, (g, a) in enumerate(zip(t, w)):
@@ -424,6 +441,8 @@ def refine(d):
                 gap = max(kern[id(a), id(b)], least(a, b, g0)) if kern else g0
                 g["adv"] = a.adv + gap - d["gap"]
                 new.append(gap)
+    if quiet:                                      # headings, emphasis, small copy: only their words
+        return d
     for g in d["glyphs"]:
         g["lines"] = shape(g["onset"], g["marks"]).out
     for o in d["onsets"]:
@@ -462,6 +481,40 @@ def floor(a, b):
     return _FLOOR[k]
 
 
+def typeset(d):
+    """The whole dump: body, each kind of heading and emphasised words in their finish and weight, and a sturdier copy of the body for small sizes."""
+    own = ENDS
+
+    def part(ends, weight, pick, quiet=True):
+        """Copy of the dump refined in one finish and weight; only the words picked."""
+        global ENDS
+        ENDS, WEIGHT[0] = ends, weight
+        _FLOOR.clear()
+        c = dict(d, blocks=copy.deepcopy(d["blocks"])) if quiet else copy.deepcopy(d)      # the quiet passes only read the glyph table
+        for b in c["blocks"]:
+            for t in b["tokens"]:
+                if not pick(b, t):
+                    t["glyphs"], t["reading"] = [], []
+        refine(c, quiet)
+        ENDS, WEIGHT[0] = own, 1.
+        return c
+
+    head = lambda b: b["kind"] in KIND_W
+    out = part(own, 1., lambda b, t: not head(b) and t["word"] not in EMPH, quiet=False)
+    small = part(own, SMALL_W, lambda b, t: True)
+    more = [part(OTHER, w, lambda b, t, k=k: b["kind"] == k) for k, w in KIND_W.items()]
+    if EMPH:
+        more.append(part(OTHER, float(os.environ.get("EMPH_W", _W[2])), lambda b, t: not head(b) and t["word"] in EMPH))
+    for i, b in enumerate(out["blocks"]):
+        for j, t in enumerate(b["tokens"]):
+            for m in more:
+                if m["blocks"][i]["tokens"][j]["glyphs"]:
+                    t["glyphs"] = m["blocks"][i]["tokens"][j]["glyphs"]
+            t["reading"] = small["blocks"][i]["tokens"][j].get("reading", [])      # drawn small under a Latin name
+    out["small_blocks"] = small["blocks"]
+    return out
+
+
 if __name__ == "__main__":
     src, dst = (os.path.abspath(p) for p in sys.argv[1:3])
-    json.dump(refine(json.load(open(src))), open(dst, "w"))
+    open(dst, "w").write(json.dumps(typeset(json.load(open(src)))))      # dumps: the C encoder, 10x faster than dump

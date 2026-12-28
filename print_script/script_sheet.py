@@ -178,28 +178,51 @@ def token(t):
     return ls, x
 
 
-def text(y, h, x0, x_end, latin, rongo):
+SENTENCE = 1.6                                     # word space after a sentence (no capitals show its start, user 2026-12-28)
+SQUEEZE = .22                                      # justified lines may also close their word spaces by this share to take one more word
+MARK_ROOM = .73                                    # room for the vowel signs, so that lines facing signs to signs stand as far apart as feet to feet
+
+
+def text(y, h, x0, x_end, latin, rongo, blocks=None):
     """The document: title and headings larger on lines of their own, paragraphs indented at their own reading side. rongo: every second line
     turned 180 degrees with its Latin gloss (user, 2026-12-28; from the top left downwards); the order starts again upright, left to right, after every explicit break:
     heading, paragraph, line break (user, 2026-12-28)."""
     rows = []                                                # (kind, first of its block, letter height, [(x, token, lines)])
-    for b in d["blocks"]:
+    def justified(cur, avail, H):
+        """Word positions with the spaces stretched or closed in proportion, first and last word at the edges."""
+        S = sum(q[4] for q in cur[:-1])
+        r = 1 + (avail - (cur[-1][0] + cur[-1][3] - d["gap"] * H)) / S if S else 1.
+        o, u = [], cur[0][0]
+        for _, t_, l_, w_, s_ in cur:
+            o.append((u, t_, l_))
+            u += w_ + s_ * r
+        return o
+
+    for b in blocks or d["blocks"]:
         H = h * {"title": 1.7, "heading": 1.3, "para": 1., "line": 1.}[b["kind"]]
         x, cur = (.9 * H if b["kind"] == "para" else 0.), []
         first = True
         for t in b["tokens"]:
             ls, wd = token(t) if t["glyphs"] or t["pre"] or t["post"] else ([], font(round(H * LATIN)).getlength(t["latin"]) / SS / H + d["gap"])
             wd = max(wd, (font(12).getlength(t["latin"]) / SS + 2) / H) if latin else wd
-            if cur and x + wd * H > x_end - x0:
-                if b["kind"] in ("para", "line") and len(cur) > 1:     # justified body text (user, 2026-12-28): the word spaces share the rest; not the last line
-                    rest = (x_end - x0 - (x - (d["space"] + d["gap"]) * H)) / (len(cur) - 1)
-                    cur = [(u + k * rest, t_, l_) for k, (u, t_, l_) in enumerate(cur)]
-                rows.append((b["kind"], first, H, cur))
+            sp = d["space"] * H * (SENTENCE if t["post"][:1] in (".", "!", "?", "\u2026") and t["post"] else 1.)
+            avail, body = x_end - x0, b["kind"] in ("para", "line")
+            if cur and x + wd * H > avail:
+                over, S = x + (wd - d["gap"]) * H - avail, sum(q[4] for q in cur)
+                loose = (avail - (x - cur[-1][4] - d["gap"] * H)) / max(1e-6, S - cur[-1][4])
+                if body and len(cur) > 1 and over <= SQUEEZE * S and over / S < loose:      # the word still fits
+                    rows.append((b["kind"], first, H, justified(cur + [(x, t, ls, wd * H, sp)], avail, H)))
+                    x, cur, first = 0., [], False
+                    continue
+                if body and len(cur) > 1:     # justified body text (user, 2026-12-28): the word spaces share the rest; not the last line
+                    cur = justified(cur, avail, H)
+                rows.append((b["kind"], first, H, [q[:3] for q in cur]))
                 x, cur, first = 0., [], False
-            cur.append((x, t, ls))
-            x += (wd + d["space"]) * H
-        rows.append((b["kind"], first, H, cur))
-    side = lambda H, marks: .66 * H if marks else (24 if latin else .2 * H)       # room above / below a line: its vowel signs, or its feet and gloss
+            cur.append((x, t, ls, wd * H, sp))
+            x += wd * H + sp
+        if cur:
+            rows.append((b["kind"], first, H, [q[:3] for q in cur]))
+    side = lambda H, marks: MARK_ROOM * H if marks else (24 if latin else .2 * H)       # room above / below a line: its vowel signs, or its feet and gloss
     turned, prev = False, None
     y += side(rows[0][2], True)
     for n, (kind, first, H, items) in enumerate(rows):
@@ -237,7 +260,7 @@ dr.text((20 * SS, (y - 48) * SS), "Doxo text" + (", rongorongo: from the top lef
         font=font(15), fill=90)
 y = text(y - 20, 32, 30, W - 30, True, rongo)
 dr.text((20 * SS, (y + 20) * SS), "small", font=font(15), fill=90)
-y = text(y + 40, 16, 30, 760, False, rongo)
+y = text(y + 40, 16, 30, 760, False, rongo, d.get("small_blocks"))
 if y > HMAX:
     print(f"(text cut off at {HMAX} px: lower SHEET_WORDS)")
 img.crop((0, 0, W * SS, int(min(y, HMAX) * SS))).resize((W, int(min(y, HMAX))), Image.LANCZOS).save(out)
