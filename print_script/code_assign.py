@@ -55,6 +55,12 @@ WIDTH_W = float(os.environ.get("WIDTH_W", 0))
 PEN_W, JUNC_W, INK_W = (float(os.environ.get(k, 0)) for k in ("PEN_W", "JUNC_W", "INK_W"))
 # stronger crossing cost (user, 2026-12-08): X_W x frequency x X crossings of the skeleton (real scripts: .15 a letter)
 X_W = float(os.environ.get("X_W", 0))
+# good looks (user, 2026-12-28: "I would desire more aesthetically pleasing letters"; letter_beauty.py): AES_W x the letter's awkwardness,
+# averaged half by frequency (the look of running text) and half over the letters (the look of the alphabet). FRAME=quads only
+AES_W = float(os.environ.get("AES_W", 0))
+# descent look (user, 2026-12-28, a TIE-BREAKER: "look like it descends from the Phoenician script", Aramaic branch included; phoenician.py):
+# ANC_W x distance from the sound's ancestral forms, averaged like AES_W; per letter, so a unary table
+ANC_W = float(os.environ.get("ANC_W", 0))
 TABU_ITERS, TENURE = int(os.environ.get("TABU_ITERS", 2000)), int(os.environ.get("TENURE", 40))   # robust tabu search
 FLOOR, START_W = 2e-5, 2.
 
@@ -253,25 +259,52 @@ weights = freq_blend.load()["weights"]
 wl = pd.read_csv(os.path.join(ROOT, "word-list.csv"), usecols=["Word", "TranslationEng"])
 names = {str(w).strip().lower() for w, t in zip(wl["Word"], wl["TranslationEng"]) if str(t).startswith("n: letter ")}
 words = {w.strip().lower() for w in wl["Word"].dropna().astype(str) if w.strip().isalpha()} - names
+# WHOLE_LIST (user, 2026-12-28: "The minimal pairs should be aware of the whole word list"; default in info mode): also the entries
+# that are not one plain word: the words of phrases, hyphenated words written solid, and the affixes. An affix competes only
+# with affixes on the same side (never with a free word: suffix -mo against the word no alone made m/n a full-distance pair, prefix ri- against ji r/j);
+# its weight = the summed weight of the listed words it forms (what is left is itself a listed word). Words without corpus
+# frequency count with FLOOR, as before
+# MP_BY=list (user, 2026-12-28: "The minimal pair weighting should account for the whole wordlist, not what occurs in the corpus";
+# default in info mode): every minimal pair of the list counts the same (word-initial ones x START_W), whatever its words'
+# corpus frequency; also in the word part of W_MODE=coplaus. MP_BY=corpus: the freq_blend weights (older runs)
+MP_BY = os.environ.get("MP_BY", "list" if os.environ.get("CX_MODE") in ("info", "price") else "corpus")
+LEXICA = [(words, weights)]
+if os.environ.get("WHOLE_LIST", str(int(os.environ.get("CX_MODE") in ("info", "price")))) == "1":
+    _n0, _pre, _suf = len(words), set(), set()
+    for _w in wl["Word"].dropna().astype(str):
+        for _x in _w.strip().lower().split():
+            _y = "".join(c for c in _x if c.isalpha())
+            if not _y or _x.isalpha() and _w.strip().isalpha():
+                continue
+            (_pre if _x.endswith("-") else _suf if _x.startswith("-") else words).add(_y)
+    words -= names
+    LEXICA += [(_pre, {a: sum(weights.get(w, 0.) for w in words if w.startswith(a) and w[len(a):] in words) for a in _pre}),
+               (_suf, {a: sum(weights.get(w, 0.) for w in words if w.endswith(a) and w[:-len(a)] in words) for a in _suf})]
+    print(f"minimal pairs from the whole word list: {_n0} plain words + {len(words) - _n0} from phrases and hyphenated entries, "
+          f"{len(_pre)} prefixes, {len(_suf)} suffixes", flush=True)
 CONS, VOW = set("bcdfghjklmnprstvwxyz"), set("aeiou")
 Wd, npairs = defaultdict(float), defaultdict(int)
-for w in words:
-    for i, ch in enumerate(w):
-        if ch not in CONS:
-            continue
-        pw = weights.get(w, 0.)
-        for b in CONS:
-            if b != ch:
-                o = w[:i] + b + w[i + 1:]
-                if o in words:
-                    k = tuple(sorted((ch, b)))
-                    Wd[k] += (pw + weights.get(o, 0.) + FLOOR) * (START_W if i == 0 else 1.) / 2   # seen from both
-                    npairs[k] += .5
-        if i == 0 or w[i - 1] in VOW:
-            o = w[:i] + w[i + 1:]
-            if o in words:
-                Wd[("∅", ch)] += (pw + weights.get(o, 0.) + FLOOR) * (START_W if i == 0 else 1.)
-                npairs[("∅", ch)] += 1
+_floor = FLOOR
+if MP_BY == "list":
+    LEXICA, _floor = [(lx, {}) for lx, _ in LEXICA], 1.
+for _lex, _wt in LEXICA:
+    for w in _lex:
+        for i, ch in enumerate(w):
+            if ch not in CONS:
+                continue
+            pw = _wt.get(w, 0.)
+            for b in CONS:
+                if b != ch:
+                    o = w[:i] + b + w[i + 1:]
+                    if o in _lex:
+                        k = tuple(sorted((ch, b)))
+                        Wd[k] += (pw + _wt.get(o, 0.) + _floor) * (START_W if i == 0 else 1.) / 2   # seen from both
+                        npairs[k] += .5
+            if i == 0 or w[i - 1] in VOW:
+                o = w[:i] + w[i + 1:]
+                if o in _lex:
+                    Wd[("∅", ch)] += (pw + _wt.get(o, 0.) + _floor) * (START_W if i == 0 else 1.)
+                    npairs[("∅", ch)] += 1
 W = np.zeros((NL, NL))
 MP = np.zeros((NL, NL), bool)
 for (a, b), v in Wd.items():
@@ -280,6 +313,31 @@ for (a, b), v in Wd.items():
 W /= W.sum() / 2
 _W_mp = W.copy()
 iu = np.triu_indices(NL, 1)
+# MP_GRADED (user, 2026-12-28: "A matrix of minimal pairs is also relevant so that penalty for letters resembling each other is
+# less when minimal pairs are less common for those sounds"; default in info mode): the required distance follows the
+# minimal-pair weight M (see MP_BY; word-initial x START_W): the commonest pairs that together hold MP_FULL of all weight
+# keep the full MIN_BITS / SHAPE_MIN; below that weight M_ref the share falls with M / M_ref (its square root for the skewed corpus weights) to 2/3, in sixths (1.5, 1.25,
+# 1 bits at 1.5). Only the banned minimal pairs (TWINS) may be one coarse stroke apart (user, 2026-12-28: "The one-stroke minimum
+# should only apply to explicitly banned minimal pairs"); every other pair, with or without minimal pairs, needs COARSE_OTHER
+# coarse bits. (Reader bits alone do not say that: one-stroke pairs of <= 3.5-bit shapes span .7-2.3.) Grading the penalty instead of the distance would do nothing: 50 per bit is a ban even at 1/50. MP_SHARE = the matrix of shares (0/1 when not graded)
+MP_GRADED = os.environ.get("MP_GRADED", str(int(os.environ.get("CX_MODE") in ("info", "price")))) == "1"
+MP_FULL = float(os.environ.get("MP_FULL", .8))
+MP_SHARE = MP.astype(float)
+TWINS = [("s", "z"), ("w", "v")]                     # the banned ("never") minimal pairs
+CMIN = np.full((NL, NL), COARSE_MIN)
+if MP_GRADED:
+    CMIN[:] = float(os.environ.get("COARSE_OTHER", 2))
+    for a_, b_ in TWINS:
+        CMIN[pos[a_], pos[b_]] = CMIN[pos[b_], pos[a_]] = COARSE_MIN
+if MP_GRADED:
+    _ws = np.sort(_W_mp[iu])[::-1]
+    _mref = _ws[int((np.cumsum(_ws) < MP_FULL * _ws.sum()).sum())]
+    MP_SHARE = np.round(6 * (2 + np.minimum(1., (_W_mp / _mref) ** (1. if MP_BY == "list" else .5))) / 3) / 6
+    for a_, b_ in TWINS:
+        MP_SHARE[pos[a_], pos[b_]] = MP_SHARE[pos[b_], pos[a_]] = 0.
+    print(f"minimal pairs graded (full distance from weight {_mref:.5f}): pairs at share " + ", ".join(
+        f"{v:.2f}: {int((MP_SHARE[iu] == v).sum())}" for v in np.unique(MP_SHARE[iu])[::-1]), flush=True)
+    pd.DataFrame(_W_mp, index=LET, columns=LET).round(6).to_csv(os.path.join(OUT, "minimal_pair_matrix.tsv"), sep="\t")
 print(f"{NL} letters, {NC} codewords; {int(MP[iu].sum())} of {len(iu[0])} letter pairs have minimal pairs "
       f"(must be >= {MIN_BITS:g} bits apart)", flush=True)
 
@@ -316,13 +374,26 @@ if X_MAX is not None:
 CX_MODE = os.environ.get("CX_MODE", "capacity")
 CX_SLACK = float(os.environ.get("CX_SLACK", 0))
 CX_TOP = float(os.environ.get("CX_TOP", 6))
-if CX_MODE == "capacity":
+# CX_MODE=info (user, 2026-12-27: "budgets by relative frequency, not rank", read from -log2 p): budget = the simplest
+# level + CX_INFO_SLOPE x (-log2 p - the commonest letter's -log2 p), rounded to half bits, so near-equal frequencies share
+# a budget. The integer program only checks that the levels can be met. CX_INFO_SLOPE unset: the smallest slope on a .05
+# grid (from 0) that is feasible and gives letters less than CX_TIE bits apart in -log2 p (default .07 = 5% in frequency)
+# the same budget; CX_INFO_BASE unset: the lowest level any letter shape has
+# TWINS_FREE (default in info mode): the "never" minimal pairs s/z and v/w may resemble each other (user, 2026-12-07 / 12-09,
+# again 2026-12-28: "The ban on minimal pairs allows z to resemble the s letter"): no confusion cost between them and no
+# shape of its own reserved for the rarer twin in the feasibility check. The coarse rule (>= 1 coarse bit apart) stays
+TWINS_FREE = os.environ.get("TWINS_FREE", str(int(CX_MODE in ("info", "price")))) == "1"
+# CX_MODE=price (user, 2026-12-28: "Switch to this approach"): complexity comes from the need to tell letters apart, not from a
+# level per letter. The minimal-pair distances (MP_GRADED) set the need, frequency x bits x LAMBDAS sets the price, and the
+# price is chosen on the saccade count. No ceilings, no ORDER. CX_TOP only bounds the pool: no letter should end up at it
+if CX_MODE in ("capacity", "info", "price"):
     from scipy.optimize import milp, LinearConstraint, Bounds
     _sep = max(MIN_BITS, SHAPE_MIN)
     _rep = {}
     for _i, _o in enumerate(fc["orbit"]):
         if _i != RING and cbits[_i] <= CX_TOP and BDS[_i, RING] >= _sep and not X_OUT[_i]:
-            _rep.setdefault(_o, _i)
+            # info mode: the wide and the narrow drawing of an orbit are both candidates (narrow ones are up to a bit lighter)
+            _rep.setdefault((_o, CODES[_i].endswith("~")) if CX_MODE in ("info", "price") else _o, _i)
     _R = list(_rep.values())
     _n = len(_R)
     _A = [np.eye(_n)[a_] + np.eye(_n)[b_] for a_ in range(_n) for b_ in range(a_ + 1, _n)
@@ -332,18 +403,51 @@ if CX_MODE == "capacity":
     def _feasible_set(budgets, obj=None):
         """Orbit representatives pairwise >= _sep apart (and from the ring) covering the nested budgets, or None."""
         A, lb = list(_A), [0.] * len(_A)
-        for lv in _levels:
+        lvs = sorted(set(_levels) | set(budgets))           # a budget between two shape levels counts at its own level
+        for lv in lvs:
             A.append((cbits[_R] <= lv).astype(float))
             lb.append(sum(1 for x in budgets if x <= lv))
-        ub = [1.] * len(_A) + [np.inf] * len(_levels)
+        ub = [1.] * len(_A) + [np.inf] * len(lvs)
         r_ = milp(np.zeros(_n) if obj is None else obj, constraints=LinearConstraint(np.array(A), lb, ub),
                   integrality=np.ones(_n), bounds=Bounds(0, 1))
         return [_R[k] for k in range(_n) if r_.x[k] > .5] if r_.status == 0 else None
 
-    _feasible = lambda budgets: _feasible_set(budgets) is not None
+    _plan = [k for k in range(NL - 1) if not (TWINS_FREE and LET[1 + k] in {b for _, b in TWINS})]
+    _feasible = lambda budgets: _feasible_set([budgets[k] for k in _plan]) is not None
 
     budgets = []
-    for k in range(1, NL):
+    INFO = -np.log2(freq[1:] / freq.sum())
+    if CX_MODE == "price":
+        budgets = [CX_TOP] * (NL - 1)
+    if CX_MODE == "info":
+        _base = float(os.environ.get("CX_INFO_BASE", _levels[0]))
+
+        def _info_budgets(sl):
+            return [float(b) for b in np.minimum(CX_TOP, np.floor(2 * (_base + sl * (INFO - INFO.min())) + .5) / 2)]
+
+        if os.environ.get("CX_INFO_SLOPE"):
+            _slope = float(os.environ["CX_INFO_SLOPE"])
+            if not _feasible(_info_budgets(_slope)):
+                raise SystemExit(f"CX_MODE=info: slope {_slope:g} from {_base:g} bits leaves no feasible shape set")
+        else:
+            _tie = float(os.environ.get("CX_TIE", .07))
+            _ties = [k for k in range(NL - 2) if INFO[k + 1] - INFO[k] < _tie]
+            _slope = None
+            for k in range(0, 121):
+                b_ = _info_budgets(k * .05)
+                split = [LET[1 + i] + "/" + LET[2 + i] for i in _ties if b_[i] != b_[i + 1]]
+                ok_ = _feasible(b_)
+                if ok_:
+                    print(f"  slope {k * .05:.2f}: feasible, " + (f"splits near-ties {split}" if split else "no near-tie split"), flush=True)
+                if ok_ and not split:
+                    _slope = k * .05
+                    break
+            if _slope is None:
+                raise SystemExit("CX_MODE=info: no slope up to 6 is feasible without splitting near-ties")
+        budgets = _info_budgets(_slope)
+        print(f"budgets from -log2 p: base {_base:g} bits, slope {_slope:g}; shapes per level (orbits): "
+              + " ".join(f"<={lv:g}:{int((cbits[_R] <= lv).sum())}" for lv in _levels), flush=True)
+    for k in range(1, NL) if CX_MODE == "capacity" else ():
         rest = [CX_TOP] * (NL - 1 - k)
         lv = next((lv for lv in _levels if (not budgets or lv >= budgets[-1]) and _feasible(budgets + [lv] + rest)), None)
         if lv is None:
@@ -351,7 +455,7 @@ if CX_MODE == "capacity":
         budgets.append(lv)
     BUDGET_CX = np.array([cbits[RING]] + budgets) + CX_SLACK
 print("complexity budgets (bits): " + " ".join(f"{c} {b:g}" for c, b in zip(LET, BUDGET_CX))
-      + (f"  (capacity, slack {CX_SLACK:g})" if CX_MODE == "capacity" else f"  (min {CX_MIN:g}, slope {CX_SLOPE:g}, cap {CX_CAP:g})"), flush=True)
+      + (f"  (capacity, slack {CX_SLACK:g})" if CX_MODE == "capacity" else f"  (price: pool bound only, no ceilings)" if CX_MODE == "price" else f"  (info, slope {_slope:g}, slack {CX_SLACK:g})" if CX_MODE == "info" else f"  (min {CX_MIN:g}, slope {CX_SLOPE:g}, cap {CX_CAP:g})"), flush=True)
 allowed = cbits[None, :] <= BUDGET_CX[:, None] + 1e-9
 allowed[1:, RING] = False                            # the bare square / ring: ∅ only
 allowed[0, RING] = True                              # ∅ = the ring whatever its bits
@@ -360,10 +464,14 @@ if os.environ.get("NULL_RING") == "1":               # the null onset keeps its 
     allowed[0] = False
     allowed[0, RING] = True
 allowed[:, X_OUT] = False
+if os.environ.get("POOL_FROM"):                      # only the shapes of an earlier set, dealt out anew (the swap test of the price
+    _pf = set(json.load(open(os.environ["POOL_FROM"], encoding="utf8"))["results"][0]["letters"].values())   # approach, with ORDER=1)
+    allowed &= np.array([c in _pf for c in CODES])[None, :]
 print("codewords within budget per letter: " + " ".join(f"{c} {int(allowed[i].sum())}" for i, c in enumerate(LET)),
       flush=True)
 if os.environ.get("DUMP_TERMS"):                     # quad_tier_prune.py: the letter-level terms of the objective, then stop
-    np.savez(os.environ["DUMP_TERMS"], LET=np.array(LET), freq=freq, W=W, MP=MP, budget=BUDGET_CX, min_bits=MIN_BITS,
+    np.savez(os.environ["DUMP_TERMS"], LET=np.array(LET), W_mp=_W_mp,
+             n_pairs=np.array([[npairs.get((x, y), npairs.get((y, x), 0)) for y in LET] for x in LET], float), freq=freq, W=W, MP=MP, budget=BUDGET_CX, min_bits=MIN_BITS,
              shape_min=SHAPE_MIN, lambdas=np.array(LAMBDAS))
     print(f"wrote {os.environ['DUMP_TERMS']}", flush=True)
     sys.exit(0)
@@ -410,6 +518,7 @@ BGn = BG / BG.sum()
 # the word is read noisily too. Default minpair keeps the old weights.
 W_MODE = os.environ.get("W_MODE", "minpair")
 COPL_LOCAL = float(os.environ.get("COPL_LOCAL", .2))
+LKM = LK
 if W_MODE == "coplaus":
     _cw, _cl = defaultdict(lambda: defaultdict(float)), defaultdict(lambda: defaultdict(float))
     for w in words:
@@ -440,9 +549,58 @@ if W_MODE == "coplaus":
             C[np.ix_(ks, ks)] += np.outer(v, v) / tot
         np.fill_diagonal(C, 0.)
         return C / (C.sum() / 2)
-    _Cw, _Cl = _coplaus(_cw), _coplaus(_cl)
+    _Cw, _Cl = _W_mp if MP_BY == "list" else _coplaus(_cw), _coplaus(_cl)   # both sum to 1 over the pairs
     W = (1 - COPL_LOCAL) * _Cw + COPL_LOCAL * _Cl
     _top = sorted(((W[i, j], LET[i] + "/" + LET[j]) for i, j in zip(*iu)), reverse=True)[:10]
+    # MIS_FROM (user, 2026-12-28: "Build this": the word list sets the minimum distances only, running text sets the misread cost):
+    # glob of doubt logs (rational_reader.doubt_log via saccade_info SAC_LOG, training chunks only) of the letter set in
+    # MIS_SET (code_assign json). MIS_KIND=look: S[a, b] = share of the further looks at which the reader is torn between onsets a
+    # and b with THAT set's shapes; the cost of new shapes is S x likeness_new / likeness_old, so W = S / (likeness_old +
+    # MIS_EPS) (the EPS keeps pairs the old shapes never confuse from dominating). MIS_KIND=ctx: the context alone, no shapes.
+    # MIS_LK: likeness under hard viewing for the misread cost (quad_hard_likeness.py; the distance rules keep LK); MIS_SCALE: the
+    # predicted relative saccade change per unit of the pair term (fit of 2026-12-28), so the whole cost is in saccades
+    if os.environ.get("MIS_LK"):
+        LKM = np.load(os.environ["MIS_LK"]).astype(LK.dtype)
+        assert LKM.shape == LK.shape
+    if os.environ.get("MIS_FROM"):
+        import glob
+        _kind = os.environ.get("MIS_KIND", "look")
+        _globs, _msets = os.environ["MIS_FROM"].split(";"), os.environ.get("MIS_SET", "").split(";")     # several letter sets: ";"
+        _S, _nf = np.zeros((NL, NL)), 0
+        for _k, _g in enumerate(_globs):                 # one normalised weight matrix per logged set, averaged
+            _files = sorted(glob.glob(_g))
+            assert _files, f"no doubt logs at {_g}"
+            _nf += len(_files)
+            _s1 = np.zeros((NL, NL))
+            for _f in _files:
+                _z = np.load(_f)
+                _o = np.array([pos.get(x or "∅", -1) for x in _z["onset"]])
+                _r = _z["rest"]
+                _M = _z[_kind] * np.where(_r[:, None] == _r[None, :], 1., .5) / float(_z["words"])      # other slots differ too: half
+                _P = np.zeros((len(_o), NL))
+                _P[np.flatnonzero(_o >= 0), _o[_o >= 0]] = 1.
+                _s1 += _P.T @ _M @ _P / len(_files)
+            np.fill_diagonal(_s1, 0.)
+            _s1 = _s1 + _s1.T
+            if _kind == "look":
+                _ms = json.load(open(_msets[_k], encoding="utf8"))["results"][0]["letters"]
+                _mi = [CODES.index(_ms[c]) for c in LET]
+                _L0 = LKM[np.ix_(_mi, _mi)]
+                _s1 = _s1 / (_L0 + float(os.environ.get("MIS_EPS", .01)) * np.median(_L0))
+                np.fill_diagonal(_s1, 0.)
+            _s1 /= _s1.sum() / 2
+            if _k:
+                print(f"   weights of log {_k} vs log 0: Spearman {__import__('scipy.stats').stats.spearmanr(_s1[iu], _s0[iu])[0]:.2f}", flush=True)
+            else:
+                _s0 = _s1
+            _S += _s1 / len(_globs)
+        W = _S / (_S.sum() / 2)
+        print(f"MIS_FROM {_kind}, {_nf} logs of {len(_globs)} letter sets", flush=True)
+    if TWINS_FREE:
+        print("twins: confusion cost dropped for " + ", ".join(f"{a}/{b} (was {W[pos[a], pos[b]]:.5f})" for a, b in TWINS), flush=True)
+        for a, b in TWINS:
+            W[pos[a], pos[b]] = W[pos[b], pos[a]] = 0.
+    W = W * float(os.environ.get("MIS_SCALE", 1))
     print(f"W_MODE=coplaus (local share {COPL_LOCAL:g}): heaviest pairs " + ", ".join(f"{s} {v:.3f}" for v, s in _top)
           + f"; rank agreement with the minimal-pair weights {__import__('scipy.stats').stats.spearmanr(W[iu], _W_mp[iu])[0]:.2f}",
           flush=True)
@@ -466,6 +624,10 @@ _ms = [_nat_c["codes"][c] for c in CODES]
 NAT_M = {k: np.array([m[k] for m in _ms], float) for k in NAT.KINDS + ("pen", "ink")}
 _nc = np.array([NAT.costs(m, _nat_ref) for m in _ms])     # (pen, junction, ink) per codeword
 NAT_COST = PEN_W * _nc[:, 0] + JUNC_W * (_nc[:, 1] - _nc[:, 1].min()) + INK_W * _nc[:, 2] + X_W * NAT_M["X"]
+AES = np.zeros(NC)
+if AES_W:
+    import letter_beauty as LB                              # noqa: E402
+    AES = np.array([LB.of_code(c, FP.ASPECT, float(WID[np.char.endswith(CODES, "~")].min())) [0] for c in CODES])
 print(f"naturalness: {_new} codewords measured; pen/junction/ink weights {PEN_W:g}/{JUNC_W:g}/{INK_W:g}", flush=True)
 
 
@@ -655,15 +817,34 @@ def seq_crowd(a):
     return seq_crowd_block(a) if BLOCK_CROWD else seq_crowd_1d(a)
 
 
+# ORDER=1 (user, 2026-12-28: "the info level is a ceiling, not a target. Letters should still get the simplest shapes with
+# letters with less bits having priority in being simple"): hard rule, no letter is simpler than a commoner one (pairs
+# at least CX_TIE bits apart in -log2 p; the null onset's ring is exempt). Violation = the bits by which it is broken
+ORDER = os.environ.get("ORDER", "0") == "1"
+ORD = np.zeros((NL, NL))
+if ORDER:
+    _inf = -np.log2(freq / freq.sum())
+    ORD[1:, 1:] = _inf[None, 1:] - _inf[1:, None] >= float(os.environ.get("CX_TIE", .07)) - 1e-9    # [i, j]: i clearly commoner than j
+
+
+ANC = np.zeros((len(freq), NC))
+if ANC_W:
+    import phoenician as PH                                 # noqa: E402
+    ANC = PH.distance(CODES, LET)[0]
+
+
 def parts(a):
-    mis = (W[iu] * LK[a[iu[0]], a[iu[1]]]).sum() + SEQ_W * seq_crowd(a)
+    mis = (W[iu] * LKM[a[iu[0]], a[iu[1]]]).sum() + SEQ_W * seq_crowd(a)
     cx = (freq * cx_term(cbits[a] + CROSS_W * cross[a], HUF)).sum()          # complexity cost (+ crossings)
     mis = mis + RES_W * (freq * res_cost[a]).sum()                            # reserved bits used by letters
     mis = mis + WIDTH_W * (freq * WID[a] / ASPECT).sum()                       # text width (narrow letters)
     mis = mis + (freq * NAT_COST[a]).sum()                                     # natural letters
-    viol = (MP[iu] * np.maximum(0., MIN_BITS - BD[a[iu[0]], a[iu[1]]])).sum() \
-        + (MP[iu] * np.maximum(0., SHAPE_MIN - BDS[a[iu[0]], a[iu[1]]])).sum() \
-        + np.maximum(0., COARSE_MIN - BDC[a[iu[0]], a[iu[1]]]).sum()
+    mis = mis + ANC_W * ((freq / freq.sum() + 1 / len(a)) / 2 * ANC[np.arange(len(a)), a]).sum()      # descent look
+    mis = mis + AES_W * ((freq / freq.sum() + 1 / len(a)) / 2 * AES[a]).sum()      # good looks
+    viol = np.maximum(0., MP_SHARE[iu] * MIN_BITS - BD[a[iu[0]], a[iu[1]]]).sum() \
+        + np.maximum(0., MP_SHARE[iu] * SHAPE_MIN - BDS[a[iu[0]], a[iu[1]]]).sum() \
+        + np.maximum(0., CMIN[iu] - BDC[a[iu[0]], a[iu[1]]]).sum() \
+        + (ORD * np.maximum(0., cbits[a][:, None] - cbits[a][None, :])).sum()
     return mis, cx, viol
 
 
@@ -672,13 +853,17 @@ def terms(lam):
     table U (letters x codewords); cost(a) = sum_t sum_ij W_t[i, j] Tab_t[a_i, a_j] + sum_i U[i, a_i] = the same
     value as cost() from parts()."""
     up = lambda M: np.triu(M, 1)
-    hinge = np.maximum(0., MIN_BITS - BD) + np.maximum(0., SHAPE_MIN - BDS)
-    T = [(up(W), LK), (50. * up(MP.astype(float)), hinge), (50. * up(np.ones((NL, NL))), np.maximum(0., COARSE_MIN - BDC))]
+    # one hinge table per required distance (share of MIN_BITS / SHAPE_MIN)
+    T = [(up(W), LKM)] + [(50. * up((MP_SHARE == sh).astype(float)), np.maximum(0., sh * MIN_BITS - BD) + np.maximum(0., sh * SHAPE_MIN - BDS))
+                         for sh in np.unique(MP_SHARE[iu]) if sh > 0] + [(50. * up((CMIN == cm).astype(float)), np.maximum(0., cm - BDC)) for cm in np.unique(CMIN[iu])]
     if SEQ_W:
         T.append((SEQ_W * BGb, CRMb) if BLOCK_CROWD else (SEQ_W * BGn, CRM))
+    if ORDER:
+        T.append((50. * ORD, np.maximum(0., cbits[:, None] - cbits[None, :])))
     U = (SEQ_W * UB if BLOCK_CROWD and SEQ_W else 0.) + lam * freq[:, None] * cx_term(cbits[None, :] + CROSS_W * cross[None, :], HUF[:, None]) \
         + RES_W * freq[:, None] * res_cost[None, :] + WIDTH_W * freq[:, None] * (WID / ASPECT)[None, :] \
-        + freq[:, None] * NAT_COST[None, :]
+        + freq[:, None] * NAT_COST[None, :] + AES_W * (freq / freq.sum() + 1 / len(freq))[:, None] / 2 * AES[None, :] \
+        + ANC_W * (freq / freq.sum() + 1 / len(freq))[:, None] / 2 * ANC
     return T, U
 
 
@@ -722,6 +907,17 @@ def search(lam):
         _r = json.load(open(os.environ["START_FROM"], encoding="utf8"))["results"][0]["letters"]
         _a0 = np.array([CODES.index(_r[c]) for c in LET])
         print(f"   START_FROM objective {cost_of(_a0, lam):.6f}", flush=True)
+        # letters over this run's budgets (2026-12-28: the older sets had other budgets) move to the cheapest free codeword
+        for i in np.flatnonzero(~allowed[np.arange(NL), _a0]):
+            free = [c for c in np.flatnonzero(allowed[i]) if c not in set(_a0.tolist())]
+            costs = []
+            for c in free:
+                b_ = _a0.copy()
+                b_[i] = c
+                m_, c_, v_ = parts(b_)
+                costs.append(m_ + lam * c_ + 50. * v_)
+            print(f"   START_FROM {LET[i]}: {CODES[_a0[i]]} outside its budget -> {CODES[free[int(np.argmin(costs))]]}", flush=True)
+            _a0[i] = free[int(np.argmin(costs))]
         starts_extra = [_a0]
     else:
         starts_extra = []
@@ -733,7 +929,7 @@ def search(lam):
         P0 = P0 / P0.sum(1, keepdims=True)
         starts.append(faq(T, U, P0, FAQ_ITERS)[0])
     starts += starts_extra
-    if CX_MODE == "capacity":                       # feasible starts from the capacity program (user: no annealing)
+    if CX_MODE in ("capacity", "info", "price"):    # feasible starts from the capacity program (user: no annealing)
         from scipy.optimize import linear_sum_assignment
         for k in range(CAP_STARTS):
             obj = cbits[_R] if k == 0 else rng.random(len(_R))
@@ -802,8 +998,8 @@ if os.environ.get("EVAL_FROM"):
         a = np.array([CODES.index(lt[c]) for c in LET])
         mis, cx, viol = parts(a)
         _bad = [(LET[i], LET[j], round(float(BD[a[i], a[j]]), 2), round(float(BDS[a[i], a[j]]), 2)) for i, j in zip(*iu)
-                if MP[i, j] and (BD[a[i], a[j]] < MIN_BITS - 1e-9 or BDS[a[i], a[j]] < SHAPE_MIN - 1e-9)]
-        _bc = [(LET[i], LET[j], round(float(BDC[a[i], a[j]]), 2)) for i, j in zip(*iu) if BDC[a[i], a[j]] < COARSE_MIN - 1e-9]
+                if BD[a[i], a[j]] < MP_SHARE[i, j] * MIN_BITS - 1e-9 or BDS[a[i], a[j]] < MP_SHARE[i, j] * SHAPE_MIN - 1e-9]
+        _bc = [(LET[i], LET[j], round(float(BDC[a[i], a[j]]), 2)) for i, j in zip(*iu) if BDC[a[i], a[j]] < CMIN[i, j] - 1e-9]
         print(f"  {spec}: minimal pairs under MIN_BITS {MIN_BITS:g} / SHAPE_MIN {SHAPE_MIN:g} (letter, letter, bits, bits mod symmetry): {_bad}; "
               f"coarse-rule pairs: {_bc}", flush=True)
         cr1 = float(seq_crowd_1d(a))
@@ -812,7 +1008,18 @@ if os.environ.get("EVAL_FROM"):
               flush=True)
         ev.append({"spec": spec, "crowd_1d": cr1, "crowd_block": crb,
                    "objective": float(mis + lam * cx + 50. * viol), "misreads": float(mis),
-                   "complexity": float(cx), "violations": float(viol)})
+                   "crowding": float(seq_crowd(a)), "width": float((freq * WID[a]).sum()), "nat": float((freq * NAT_COST[a]).sum()), "awkward": float(AES[a].mean()),
+                   "pair_misreads": float((W[iu] * LKM[a[iu[0]], a[iu[1]]]).sum()), "complexity": float(cx), "violations": float(viol)})
+        for c in os.environ.get("SCAN_LETTER", "").split():       # every codeword for one letter, the others fixed
+            i = LET.index(c)
+            T_, U_ = terms(lam)
+            v = U_[i].copy()
+            for w_, t_ in T_:
+                for j in range(len(LET)):
+                    if j != i:
+                        v += w_[i, j] * t_[:, a[j]] + w_[j, i] * t_[a[j], :]
+            for k in np.argsort(v)[:int(os.environ.get("SCAN_TOP", 24))]:
+                print(f"  SCAN {c} {v[k] - v[a[i]]:+.5f} {CODES[k]} awkward {AES[k]:.2f} descent {ANC[i, k]:.2f} bits {cbits[k]:.1f}", flush=True)
         print(f"  {spec}: objective {ev[-1]['objective']:.6f} (misreads {mis:.5f}, complexity {cx:.3f}, "
               f"violations {viol:g})", flush=True)
     json.dump(ev, open(os.path.join(OUT, f"code_assign_eval{os.environ.get('TAG', '')}.json"), "w"), indent=1)
@@ -848,6 +1055,7 @@ for lam_rel in LAMBDAS:
     lam = lam_rel * 2e-3                                # excess ~1 bit per letter, misreads ~1e-3..1e-2: one scale
     runs = search(lam)
     best, bc = min(runs, key=lambda r: r[1])
+    assert allowed[np.arange(NL), best].all(), "best set breaks a budget"
     mis, cx, viol = parts(best)
     agree = sum(np.array_equal(r[0], best) for r in runs)
     bound = glb(lam) if GLB else None
@@ -873,9 +1081,45 @@ for lam_rel in LAMBDAS:
     tight = sorted(((W[i, j], LET[i], LET[j], d[i, j]) for i, j in zip(*iu) if MP[i, j] and d[i, j] <= MIN_BITS),
                    reverse=True)[:8]
     print("   heaviest pairs at the minimum distance:", [f"{a}/{b} {k:g}b" for w, a, b, k in tight], flush=True)
+    if os.environ.get("EARN_TEST") == "1":           # steps 3 and 4 of the price approach: candidate sets for the saccade count
+        # simpler: per letter the simpler free codeword that keeps every rule and adds the least misread cost; swap: a rarer,
+        # simpler letter trades shapes with a commoner one. With SEARCH_SKIP=1 START_FROM=set; RUN = index of the candidate
+        _m0, _, _v0 = parts(best)
+        _inf2 = -np.log2(freq / freq.sum())
+        cands = [{"what": "as is", "mis": 0., "a": best}]
+        for i in range(1, NL):
+            cs = [c for c in np.flatnonzero(allowed[i] & (cbits < cbits[best[i]])) if c not in set(best.tolist())]
+            ok = []
+            for c in cs:
+                b_ = best.copy()
+                b_[i] = c
+                m_, _, v_ = parts(b_)
+                if v_ <= _v0 + 1e-9:
+                    ok.append((m_ - _m0, int(c)))
+            if ok:
+                dm, c = min(ok)
+                b_ = best.copy()
+                b_[i] = c
+                cands.append({"what": f"simpler {LET[i]} {cbits[best[i]]:g}->{cbits[c]:g}", "mis": dm, "a": b_})
+        for i in range(1, NL):
+            for j in range(i + 1, NL):
+                if _inf2[j] - _inf2[i] >= .07 and cbits[best[j]] < cbits[best[i]]:
+                    b_ = best.copy()
+                    b_[i], b_[j] = best[j], best[i]
+                    m_, _, v_ = parts(b_)
+                    if v_ <= _v0 + 1e-9:
+                        cands.append({"what": f"swap {LET[i]}/{LET[j]}", "mis": m_ - _m0, "a": b_})
+        cands.sort(key=lambda x: (x["what"] != "as is", x["mis"]))
+        for k, x in enumerate(cands):
+            print(f"   EARN {k}: {x['what']}, misread cost {x['mis']:+.6f}", flush=True)
+        runs = [(x["a"], cost_of(x["a"], lam)) for x in cands]
+    _i2 = -np.log2(freq / freq.sum())                  # a check, not an input: do bits follow the information content?
+    print(f"   bits vs -log2 p: Spearman {__import__('scipy.stats').stats.spearmanr(_i2[1:], cbits[best][1:])[0]:.2f}; rarer but simpler: "
+          + " ".join(f"{LET[j]}<{LET[i]}" for i in range(1, NL) for j in range(i + 1, NL)
+                     if _i2[j] - _i2[i] >= .07 and cbits[best[j]] < cbits[best[i]]), flush=True)
     results.append({"cx_budget": {c: float(b) for c, b in zip(LET, BUDGET_CX)},
                     "cx_params": {"mode": CX_MODE, "cost": CX_COST, "coset": COSET, "bit_metric": BIT_METRIC, "w_mode": W_MODE, "copl_local": COPL_LOCAL, "block_crowd": BLOCK_CROWD,
-                                  "coda_code": os.environ.get("CODA_CODE"), "slack": CX_SLACK, "min": CX_MIN, "slope": CX_SLOPE, "cap": CX_CAP}, "lambda": lam_rel, "objective": float(bc), "width_w": WIDTH_W,
+                                  "coda_code": os.environ.get("CODA_CODE"), "slack": CX_SLACK, "order": ORDER, "mp_by": MP_BY, "mis_from": os.environ.get("MIS_FROM"), "mis_kind": os.environ.get("MIS_KIND", "look") if os.environ.get("MIS_FROM") else None, "mp_graded": MP_FULL if MP_GRADED else None, "twins_free": TWINS_FREE, "coarse_min_others": float(CMIN.max()), "info_slope": _slope if CX_MODE == "info" else None, "min": CX_MIN, "slope": CX_SLOPE, "cap": CX_CAP}, "lambda": lam_rel, "objective": float(bc), "width_w": WIDTH_W,
                     "mean_width": float((freq * WID[best]).sum() / freq.sum()),
                     "nat_w": {"pen": PEN_W, "junc": JUNC_W, "ink": INK_W, "x": X_W},
                     "naturalness": {k: float((freq * NAT_M[k][best]).sum() / freq.sum()) for k in NAT_M}, "misreads": mis, "seq_crowding": float(seq_crowd(best)), "seq_w": SEQ_W, "huffman_excess": cx / freq.sum(), "bits": {c: float(cbits[best[i]]) for i, c in enumerate(LET)},

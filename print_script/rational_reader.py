@@ -105,6 +105,7 @@ class Reader:
         self.crit_p, self.max_fix, self.ahead, self.sd, self.span_f = crit_p, max_fix, ahead, sd, span_f
         self.char_deg = s["char_deg"]           # one character space (Latin, same px/em), degrees
         self.rng = np.random.default_rng(seed)
+        self.log = None                         # doubt_log: called with (reader, word, log posterior) at every further look
         self.x = np.asarray(s["x"], float)
         self.types = np.asarray(s["types"])
         self.ends = np.asarray(s["ends"])
@@ -258,6 +259,8 @@ class Reader:
             # U = max(H(word), log-odds deficit of the MAP word below CRIT), expected U after a fixation at x =
             # max(0, U - sum of the mean reader information Ibar the word's glyphs get from x)
             lp = init(lead)
+            if self.log is not None:
+                self.log(self, lead, lp)
             h, pm, _ = entropy(lp)
             pm = min(pm, 1 - 1e-12)
             U = max(h, math.log2(self.crit_p / (1 - self.crit_p)) - math.log2(pm / (1 - pm)))
@@ -350,6 +353,63 @@ def rust_passages(R, passages, tapes):
                            [float(v) for v in GHZ], [float(v) for v in GHW], [float(v) for v in consts])
     keys = ["saccades", "words", "regressions", "interword_regressions", "forced", "wrong", "amp_chars", "fixations"]
     return [dict(zip(keys, map(float, r))) for r in out]
+
+
+def doubt_log(P, s, crits=(.95, .99), seed=0, max_chunks=None):
+    """What the reader is still torn between each time it needs another look (user, 2026-12-28: running text sets the misread
+    cost). Only the TRAINING chunks are read (even ones; evaluate() scores the odd ones), cross-fitted: chunks 0, 4, 8, ... are
+    read with a bigram from 2, 6, 10, ... and the other way round.
+    look[a, b]: per further look one unit, shared over the wrong candidates of the word by posterior mass and, within a
+    candidate, over the glyphs that differ (a = true glyph type, b = the candidate's). ctx[a, b]: no shapes: per read glyph the
+    prior mass of the words that differ from the true one in this glyph only, x that of the true word, over their sum squared.
+    Returns look, ctx (glyph types x glyph types), looks, words."""
+    words = s["words"]
+    n_ch = len(words) // CHUNK
+    n = int(s["amp"].shape[0])
+    look, ctx, looks, n_words = np.zeros((n, n)), np.zeros((n, n)), 0, 0
+    piece = lambda cs: [w for c in cs for w in words[c * CHUNK:(c + 1) * CHUNK]]
+
+    def on_look(R, wi, lp):
+        nonlocal looks
+        L = int(R.ends[wi] - R.starts[wi])
+        ws, Wm = R.groups[L]
+        true = R.types[R.starts[wi]:R.ends[wi]]
+        p_ = np.exp(lp - lp.max())
+        p_[R.gidx[L].get(words[wi], 0)] = 0.
+        p_ /= max(p_.sum(), 1e-300)
+        k = np.flatnonzero(p_ > 1e-4)
+        diff = Wm[k] != true[None, :]
+        nd = diff.sum(1)
+        looks += 1
+        r, c = np.nonzero(diff)
+        np.add.at(look, (true[c], Wm[k][r, c]), p_[k][r] / nd[r])
+
+    for part in (0, 2):
+        read = [c for c in range(part, n_ch, 4)][:max_chunks]
+        lm = LM(piece(range(2 - part, n_ch, 4)), s["base"], s["floor"])
+        for ci, cp in enumerate(crits):
+            R = Reader(P, s, lm, cp, seed)
+            R.log = on_look
+            for c in read:
+                R.rng = np.random.default_rng([seed, c, ci])
+                R.passage(c * CHUNK, (c + 1) * CHUNK)
+        for wi in (w for c in read for w in range(c * CHUNK, (c + 1) * CHUNK)):
+            n_words += 1
+            L = int(R.ends[wi] - R.starts[wi])
+            ws, Wm = R.groups[L]
+            true = R.types[R.starts[wi]:R.ends[wi]]
+            eq = Wm == true[None, :]
+            one = np.flatnonzero(eq.sum(1) == L - 1)
+            if not len(one):
+                continue
+            lp = lm.log_prior(words[wi - 1] if wi > 0 else None, ws)
+            pr = np.exp(lp)
+            pt = pr[R.gidx[L][words[wi]]]
+            pos_ = np.argmin(eq[one], 1)
+            for k in np.unique(pos_):
+                o = one[pos_ == k]
+                np.add.at(ctx, (np.full(len(o), true[k]), Wm[o, k]), pr[o] * pt / (pt + pr[o].sum()) ** 2)
+    return look, ctx, looks, n_words
 
 
 def evaluate(P, s, crit_p=.99, seed=0, chunks=None, engine=None, **kw):
