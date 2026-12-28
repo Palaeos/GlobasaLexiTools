@@ -325,9 +325,11 @@ MARK_ROWS = [r for r in json.load(open(os.path.join(OUT, "mark_optimizer.json"),
 tmx = open(os.path.join(ROOT, "Doxo_passages.tmx"), encoding="utf8").read()
 glb = re.sub(r"<[^>]+>", " ", " ".join(re.findall(r'xml:lang="glb">\s*<seg>(.*?)</seg>', tmx, re.S)).lower())
 ALLOWED = set(LET) | set("aeiou")
-WORDS = [w for w in (w.replace("-", "") for w in B.WORD_RE.findall(glb)) if set(w) <= ALLOWED]   # both scripts
+_TOKENS = [w for w in B.WORD_RE.findall(glb) if set(w) - {"-"} <= ALLOWED]
+WORDS = [w.replace("-", "") for w in _TOKENS]            # both scripts
+WITH_HYPHEN = {w: t for w, t in zip(WORDS, _TOKENS) if w != t}     # the reader's lexicon splits these words as the text does
 PARSES = B.load_parses()
-ELEMS = [B.word_elements(w, PARSES)[0] for w in WORDS]
+ELEMS = [B.word_elements(w, PARSES)[0] for w in _TOKENS]   # with the hyphen: a syllable never crosses it (imanu-neniblemo)
 
 
 def element_glyphs(els, K):
@@ -1471,7 +1473,8 @@ if os.environ.get("SHEET_DUMP"):
         _toks = []
         for _t in re.sub(r"[*_]", "", _p).split():
             _m = re.match(r"^(\W*)(.*?)(\W*)$", _t)
-            _c = _m[2].lower().replace("-", "")
+            _h = _m[2].lower()
+            _c = _h.replace("-", "")
             _names = dict(x.split("=") for x in os.environ.get("SHEET_LATIN", "vanege=vaneje").split(",") if x)   # words that stay in Latin
             _keep = _names.get(_c)                  # script = their reading in Globasa spelling (user, 2026-12-28: Vanege, pronounced Vaneje)
             if _keep or set(_c) - ALLOWED:
@@ -1480,7 +1483,7 @@ if os.environ.get("SHEET_DUMP"):
                 _toks.append({"word": "", "pre": "", "post": "", "latin": _t, "glyphs": [],
                               "reading": _word(_keep, B.word_elements(_keep, PARSES)[0])["glyphs"] if _keep else []})
                 continue
-            _toks.append(dict(_word(_c, B.word_elements(_c, PARSES)[0]) if _c else {"word": "", "glyphs": []}, pre=_m[1], post=_m[3], latin=_t))
+            _toks.append(dict(_word(_c, B.word_elements(_h, PARSES)[0]) if _c else {"word": "", "glyphs": []}, pre=_m[1], post=_m[3], latin=_t))
         _nw += len(_toks)
         _blocks.append({"kind": _kind, "tokens": _toks})
     if _skipped:
@@ -1626,7 +1629,7 @@ def derivative_lex(T):
             if not set(w) <= ALLOWED:
                 continue
             try:
-                gl = word_glyphs(w, B.word_elements(w, PARSES)[0], T["K"], T["ligs"])
+                gl = word_glyphs(w, B.word_elements(WITH_HYPHEN.get(w, w), PARSES)[0], T["K"], T["ligs"])
             except Exception:                      # a lexicon word the block grammar cannot segment
                 continue
             ts = [T["tidx"].get((kind, t)) for kind, t, _ in gl]

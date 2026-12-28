@@ -74,7 +74,7 @@ def load_parses():
     raw = {}
     with open(os.path.join(ROOT, "word-list.csv"), encoding="utf-8") as fh:
         for row in csv.DictReader(fh):
-            w, la = row["Word"], row["LexiliAsel"] or ""
+            w, la = row["Word"], (row["LexiliAsel"] or "").split(". ")[0]      # "kopa + keke. Doycisa (Cupcake), ...": only the parts
             if not w.isalpha() or not w.islower() or " + " not in la or "(" in la:
                 continue
             parts = [p.strip() for p in la.split(" + ")]
@@ -98,6 +98,27 @@ def load_parses():
     return {w: expand(w) for w in raw}
 
 
+@functools.lru_cache(maxsize=None)
+def _lexicon():
+    """(parses, listed lowercase words, suffixes, prefixes) of the word list; ible and abil also act as suffixes (quasi-sfx)."""
+    with open(os.path.join(ROOT, "word-list.csv"), encoding="utf-8") as fh:
+        words = [row["Word"] for row in csv.DictReader(fh)]
+    return (load_parses(), {w for w in words if w.isalpha() and w.islower()},
+            {w[1:] for w in words if re.fullmatch(r"-[a-z]+", w)} | {"ible", "abil"}, {w[:-1] for w in words if re.fullmatch(r"[a-z]+-", w)})
+
+
+@functools.lru_cache(maxsize=None)
+def split_unlisted(w):
+    """Morphemes of a derived word the word list lacks (neniblemo = nen|ible|mo; user, 2026-12-28: i-ma-nu-nen-ible): affixes are taken off
+    only while a listed word remains, fewest pieces win; None = no such split (names, foreign words: written as one root)."""
+    parses, listed, suffixes, prefixes = _lexicon()
+    if w in listed:
+        return parses.get(w, ((w, "root"),))
+    cuts = [rest + ((w[i:], "suffix"),) for i in range(3, len(w) - 1) if w[i:] in suffixes and (rest := split_unlisted(w[:i]))]
+    cuts += [((w[:i], "prefix"),) + rest for i in range(2, len(w) - 2) if w[:i] in prefixes and (rest := split_unlisted(w[i:]))]
+    return min(cuts, key=len) if cuts else None
+
+
 def word_elements(word, parses):
     """Elements of a lowercase word (hyphenated parts joined by a 'hyphen' boundary);
     second value False when a part had no parse (written as a single root)."""
@@ -105,8 +126,9 @@ def word_elements(word, parses):
     for h, part in enumerate(word.split("-")):
         if h:
             out.append(("|", "hyphen"))
-        morphs = parses.get(part, ((part, "root"),))
-        parsed &= part in parses
+        morphs = parses.get(part) or split_unlisted(part)
+        parsed &= bool(morphs) and (part in parses or len(morphs) > 1)
+        morphs = morphs or ((part, "root"),)
         for n, (m, kind) in enumerate(morphs):
             if n:
                 both_roots = kind == "root" and morphs[n - 1][1] == "root"

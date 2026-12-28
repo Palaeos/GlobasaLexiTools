@@ -94,7 +94,7 @@ RAW = Counter()
 N_FULL = N_RED = 0
 WORDS = B.WORD_RE.findall(glb)
 for w in WORDS:
-    els, _ = B.word_elements(w.replace("-", ""), parses)
+    els, _ = B.word_elements(w, parses)
     for e in els:
         if e[0] == "H":
             RAW[("", "zero", "")] += 1
@@ -221,7 +221,7 @@ LET = {c: shape_lines(n) for c, n in qap["assignment"].items()}
 onset_f = qap.get("onset_freq") or None
 on_cnt = Counter()
 for w in B.WORD_RE.findall(glb):
-    els, _ = B.word_elements(w.replace("-", ""), parses)
+    els, _ = B.word_elements(w, parses)
     for e in els:
         if e[0] == "B":
             on_cnt[e[1] or "∅"] += 1

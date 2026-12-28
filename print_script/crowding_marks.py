@@ -112,7 +112,7 @@ eng = re.sub(r"<[^>]+>", " ", eng)
 parses = B.load_parses()
 seq = []                                         # Tejameskri line: (kind, letter, mark) ; kind full/coda/space
 for w in B.WORD_RE.findall(re.sub(r"<[^>]+>", " ", glb)):
-    els, _ = B.word_elements(w.replace("-", ""), parses)
+    els, _ = B.word_elements(w, parses)
     for e in els:
         if e[0] == "H":
             if e[1] in LET:
