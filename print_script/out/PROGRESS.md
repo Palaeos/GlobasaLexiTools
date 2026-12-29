@@ -37,10 +37,6 @@ Plan: `~/.claude/plans/mossy-dreaming-bentley.md`. One entry per milestone, newe
 - **Full pipeline on the hand-made block layout** with the new strokes (sweeps, hooks, ticks), at most 2 segments and 2 pen strokes per glyph, and consonants filling their slot. Pool 5,500 shapes.
   - Without the tengwaritis cap, 11 of 20 consonants use the stem template, since a stem is an easy way to fill a slot both ways. The cap (4) costs 8% (λ ≈ 0.09).
   - Memory: rule search estimated 2.3 GB, peak 2.0 GB.
-- **Tejameskri benchmark,** by the optimiser's own measures (biased towards them):
-  - consonants 4.60 against the optimiser's 2.85, with no constraint broken; worst pair *j/m*, its two H variants;
-  - its vowel marks (dot or bar above or below) cost 7.64 against 0.87, because a 180° turn swaps *i/e* and *u/o*. Tejameskri wasn't designed for rotated lines;
-  - the **inherent-*a*** variant of the optimiser's vowels is slightly better (0.853 against 0.868).
 - **Commits:** `5b91b9c` (zero-copy Rust), `0d75c8b` (memory safety, strokes, two-stroke glyphs, slot fill), `21ec88f` (slot information).
 
 ## M3/M4 Layout search by dynamic programming (done)

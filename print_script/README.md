@@ -39,7 +39,6 @@ module the search falls back to Python, roughly 10× slower, and labels the run 
 | Search | `assign_rules.py` (+ `problem.py`, `search.py`, Rust `globasa_fast.anneal_slot`) | `out/assignment.json`, `out/rule_combinations.json` |
 | Render | `render_sample.py` | `out/sample.png`, `out/key.png` |
 | Snapshot | `snapshot.py` | `out/history/<time>/`, `out/review.html` |
-| Benchmark (on demand) | `bench_tejameskri.py` | `out/bench_tejameskri.json` and `.png`: a human-made script scored by the same measures |
 | Stroke coverage (on demand) | `stroke_coverage.py` | `out/stroke_coverage.png`: Katakana, Hiragana and Hangul letters drawn from the stroke vocabulary |
 
 ## Settings worth changing

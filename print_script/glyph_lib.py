@@ -2,7 +2,6 @@
 # beyond loading torch and shorthand_geometry): PARAMS, the 3x3 node grid and stroke primitives, the
 # candidate shape pool, writing time, polylines and segments, SDF rendering, the Gabor bank and pooled
 # features, perimetric complexity, loop/blob tests. glyph_pool.py builds the cached tables from it;
-# bench_tejameskri.py renders outside glyphs through exactly the same pipeline.
 import itertools
 import json
 import math
