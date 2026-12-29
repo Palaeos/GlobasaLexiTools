@@ -1,0 +1,16 @@
+# Jirexin's Tejameskri and the tools that reproduce its letters: local only, not to be published without permission (user, 2026-12-29)
+/bench_tejameskri.py
+/out/bench_tejameskri.json
+/out/bench_tejameskri.png
+/tejameskri_extract.py
+/tejameskri_essence.py
+/tejameskri_v3_assign.py
+/tejameskri_v3_qap.py
+/tejameskri_v3_cpsat.py
+/v2_font_styles.py
+/v2_node_replica.py
+/v2_sets.py
+/abugida_report.py
+/out/tejameskri_v2/
+/out/tejameskri_essence.*
+/out/v2_*
