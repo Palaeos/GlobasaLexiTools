@@ -1,6 +1,6 @@
 """Key of one or more letter sets: every sound under its letter (shaded = changed against the first set), vowel signs, middle and final
 consonants, and whole words with their Latin spelling, drawn by corpus_viewer.py pages.
-usage: key_sheet.py out.png "label|out/tejameskri_v3_qap_TAG.json|page.html" ..."""
+usage: key_sheet.py out.png "label|out/print_letters_TAG.json|page.html" ..."""
 import json
 import re
 import sys

@@ -2,7 +2,7 @@
 goal of the bitstream encoding is as a means to deliver as much information per saccade as possible"), so every
 bitstream variant is scored by bits per fixation like the QAP sets.
 Env: CODE_ASSIGN (code_assign json, row CODE_ROW), CODA_CODE (coda_code json: forms in its slot, CODA_H high on the
-baseline), FRAME (the frame the codes are written in), TAG -> writes out/tejameskri_v3_qap{TAG}.json with
+baseline), FRAME (the frame the codes are written in), TAG -> writes out/print_letters{TAG}.json with
 "assignment" (codes), "lines" (unit-square polylines per letter) and "coda" forms; run saccade_info with QAP_TAG=TAG.
 """
 import json
@@ -28,5 +28,5 @@ out = {"method": "bitstream (code_assign + coda_code), bitstream_to_qap.py", "as
        "source": {"code_assign": os.environ["CODE_ASSIGN"], "coda_code": os.environ["CODA_CODE"],
                   "frame": FP.FRAME}}
 tag = os.environ.get("TAG", "_bits")
-json.dump(out, open(os.path.join(HERE, "out", f"tejameskri_v3_qap{tag}.json"), "w"), indent=1, ensure_ascii=False)
-print(f"wrote out/tejameskri_v3_qap{tag}.json: {len(lines)} letters, codas {sorted(coda)}")
+json.dump(out, open(os.path.join(HERE, "out", f"print_letters{tag}.json"), "w"), indent=1, ensure_ascii=False)
+print(f"wrote out/print_letters{tag}.json: {len(lines)} letters, codas {sorted(coda)}")

@@ -607,7 +607,7 @@ coda_code_nb2p (codas for the nb2 onsets): l LN (2 bits), r RTM (3), m PN (2), s
 s RBPN 4. The joint onset <-> coda iteration under packing (scratchpad joint2.sh; CODA_CODE = packing codas, never
 coda_code_nb2.json) converged in 4 iterations from the nb2 start (_pk4: objective .04177, codas l LP 2, r LN 2, m MPN 3, s RMB 3 bits) and in
 2 from the ncp0 start (_pn2: objective **.03992**, l LRT 3, r LPN 3, m MP 2, s LRB 3). The ncp0 start wins (the same
-pattern as before: it finds the better basin). Files: out/code_assign_pn2.json, coda_code_pn2.json, tejameskri_v3_qap_pn2.json
+pattern as before: it finds the better basin). Files: out/code_assign_pn2.json, coda_code_pn2.json, print_letters_pn2.json
 (legacy file name). Packing did push the frequent l and r down (nb2 3, 3, 3, 4 -> pk4 2, 2, 3, 3; pn2 3, 3, 2, 3 bits) but
 the best basin keeps l, r at 3 bits and simplifies m.
 
@@ -1050,7 +1050,7 @@ Geometry and pixel observer of compactness.py (equal white between lines); sacca
 - **ADOPTED 2026-12-29 as the default base: n50x + h1** (user: "make n50x the new defaults"; not committed). Defaults changed in runs/sac2.sh, corpus_viewer.py, flash_test.py, sign_search.py, runs/width_yardstick.py; sign_search_px.py still lists the old signs f1 as NOW (note in its header). To adopt: default tag _n50x_c and out/sign_set_h1.json in runs/sac2.sh and corpus_viewer.py, baselines cf*_n50x_h1, out/compactness.json, DECISIONS.md. Key: out/interim/key_finalists_2026-12-29.png.
 
 ### Tweaks of the letter y (2026-12-29; user: "Could the y letter get microtweaks to be better looking?", then "I favor C")
-- runs/letter_tweaks.py draws one letter off the grid (free lines), measures closeness to the other letters and writes sets out/tejameskri_v3_qap_n50xy{NAME}_c.json. Pictures: out/interim/y_tweaks_2026-12-29.png, y_tweaks2_2026-12-29.png.
+- runs/letter_tweaks.py draws one letter off the grid (free lines), measures closeness to the other letters and writes sets out/print_letters_n50xy{NAME}_c.json. Pictures: out/interim/y_tweaks_2026-12-29.png, y_tweaks2_2026-12-29.png.
 - Saccades against n50x + h1, mean of 9 / 11 px and both criteria, six seeds (out/saccade_infon50xy{NAME}_h1.json): control "now" (same y as free lines) +.3% (-.2..+.8); C2 -.0 (-.5..+.5); C1 +.8 (+.3..+1.3); C3 +1.1 (+.5..+1.6); B +1.3 (+.7..+1.8); **C +2.1 (+1.5..+2.7)**; E +2.8; G +4.3.
 - What the scores say: the stub left of the stem helps the model reader, extra width costs. The pixel closeness measure did not predict the order.
 - **ADOPTED: C1** (user: "C1 also look good"), default tag _n50xyC1_c with signs h1; baseline out/saccade_infon50xyC1_h1.json. The y before: _n50x_c. After a change of set: viewer -> compactness.py -> viewer.

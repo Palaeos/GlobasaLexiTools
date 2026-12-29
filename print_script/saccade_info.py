@@ -28,7 +28,7 @@
 # Reader: human_reader (Rust), all reader transforms (rongorongo turned lines) as in the optimisers; confusion
 #   M_ij -> P(j|i) = M_ij / (1 + sum_k M_ik), P(i|i) = 1 / (1 + sum_k M_ik); tables over effective size x noise,
 #   bilinear in logs.
-# The derivative: letters out/tejameskri_v3_qap.json; a block = onset letter + its mark state drawn as ONE glyph
+# The script: letters out/print_letters{QAP_TAG}.json (searched sets; sets that rearrange Tejameskri v2 keep the name tejameskri_v3_qap and are local only); a block = onset letter + its mark state drawn as ONE glyph
 #   (letter + marks, so mark-letter interactions are read, not added); l r m s codas = reduced glyphs (RWF wide);
 #   unmarked parts (medials, -y/-w outside ay/aw) = full letters with the virama. Mark layouts = every feasible
 #   row of out/mark_optimizer.json (config, side, scale, marks). Optimisation at each letter height: the mark
@@ -315,7 +315,8 @@ def shape_lines(name):
     return [[OMAP[o](x, y) for x, y in l] for l in ls]
 
 
-qap = json.load(open(os.path.join(OUT, f"tejameskri_v3_qap{os.environ.get('QAP_TAG', '')}.json"), encoding="utf8"))   # QAP_TAG: other letter set
+_letters = lambda tag: next((p for p in (os.path.join(OUT, f"{n}{tag}.json") for n in ("print_letters", "tejameskri_v3_qap")) if os.path.exists(p)), os.path.join(OUT, f"print_letters{tag}.json"))
+qap = json.load(open(_letters(os.environ.get('QAP_TAG', '')), encoding="utf8"))   # QAP_TAG: other letter set
 LET = ({c: [[tuple(p) for p in l] for l in ls] for c, ls in qap["lines"].items()} if "lines" in qap   # bitstream sets
        else {c: shape_lines(n) for c, n in qap["assignment"].items()})
 CODA = {c: f["lines"] for c, f in qap["coda"]["forms"].items()}

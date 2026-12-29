@@ -10,8 +10,8 @@ sys.path.insert(0, HERE)
 import quad_frame as Q       # noqa: E402
 
 tag, new, narrow, wide = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
-q = json.load(open(f"{HERE}/out/tejameskri_v3_qap{tag}.json"))
-path = f"{HERE}/out/tejameskri_v3_qap{new}.json"
+q = json.load(open(f"{HERE}/out/print_letters{tag}.json"))
+path = f"{HERE}/out/print_letters{new}.json"
 assert not os.path.exists(path), f"{path} exists: pick a new tag"
 for c, w in q["widths"].items():
     q["widths"][c] = w = wide if w > .99 else narrow

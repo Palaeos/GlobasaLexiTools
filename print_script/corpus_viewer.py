@@ -234,7 +234,7 @@ count["body"].update({w: 1 for ws in KEY.values() for w in ws if w not in count[
 count["body"].update(READING.values())
 vocab = sorted(count["body"])
 
-inputs = [os.path.join(HERE, f) for f in ("saccade_info.py", "headline_signs.py", "blockgram.py", "runs/sac2.sh", os.environ.get("SIGN_SET", "out/sign_set_h1.json"), f"out/tejameskri_v3_qap{tag}.json")] + [os.path.join(ROOT, "word-list.csv")]
+inputs = [os.path.join(HERE, f) for f in ("saccade_info.py", "headline_signs.py", "blockgram.py", "runs/sac2.sh", os.environ.get("SIGN_SET", "out/sign_set_h1.json"), f"out/print_letters{tag}.json")] + [os.path.join(ROOT, "word-list.csv")]
 state = [" ".join(vocab), tag] + [os.path.getmtime(p) for p in inputs if os.path.exists(p)] + [f"{k}={v}" for k, v in sorted(os.environ.items()) if k in ("SIGN_SET", "SIGNS", "ROW", "MED")]
 dump = os.path.join(HERE, "cache", f"viewer_dump_{hashlib.md5(json.dumps(state).encode()).hexdigest()[:12]}.json")
 if not os.path.exists(dump):                       # the block shapes of all words: remade when a word, the set or the drawing code changes

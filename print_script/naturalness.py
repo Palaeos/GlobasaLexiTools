@@ -393,7 +393,7 @@ if __name__ == "__main__":
           + f"  ink sd {ref['sd']['ink']:.2f}")
     import feature_params as FP
     for tag in ("_v5", "_nw1e-2", "_in1e-2"):
-        p = os.path.join(OUT, f"tejameskri_v3_qap{tag}.json")
+        p = next((q for q in (os.path.join(OUT, f"{n}{tag}.json") for n in ("print_letters", "tejameskri_v3_qap")) if os.path.exists(q)), "")
         if not os.path.exists(p):
             continue
         q = json.load(open(p, encoding="utf8"))

@@ -34,7 +34,7 @@ yard = sum(means) / len(means)
 H = comp["script"]["px"]
 print(f"yardstick {yard:.2f} px (range {min(means):.2f}-{max(means):.2f}) = {yard / H:.3f} letter heights at {H} px")
 for tag in sys.argv[1:] or ["_n50xyC1_c"]:
-    q = json.load(open(f"{OUT}/tejameskri_v3_qap{tag}.json"))
+    q = json.load(open(f"{OUT}/print_letters{tag}.json"))
     w = {}
     for c, lines in q["lines"].items():
         xs = [p[0] for l in lines for p in l]

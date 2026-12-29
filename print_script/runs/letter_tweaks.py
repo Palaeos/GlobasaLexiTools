@@ -1,7 +1,7 @@
 """Fine tweaks of one letter, off the grid (user, 2026-12-29: "Could the y letter get microtweaks to be better looking?").
 Per tweak: awkwardness counts (naturalness.py) and the closest other letters as the eye sees them at 7 and 9 px letter height: pixel images with
 eye blur, best of small shifts, distance / ink; compared with the closest pairs elsewhere in the set.
-usage: letter_tweaks.py out.png [y] [qap.json]   (writes the tweaks as out/tejameskri_v3_qap_n50x{NAME}_c.json if WRITE=NAME,NAME)"""
+usage: letter_tweaks.py out.png [y] [qap.json]   (writes the tweaks as out/print_letters_n50x{NAME}_c.json if WRITE=NAME,NAME)"""
 import json
 import os
 import sys
@@ -16,7 +16,7 @@ import naturalness as NAT   # noqa: E402
 
 PEN, SS = .115, 16
 L = sys.argv[2] if len(sys.argv) > 2 else "y"
-D = json.load(open(sys.argv[3] if len(sys.argv) > 3 else f"{HERE}/out/tejameskri_v3_qap_n50x_c.json"))
+D = json.load(open(sys.argv[3] if len(sys.argv) > 3 else f"{HERE}/out/print_letters_n50x_c.json"))
 # x 0..1 over the letter's width (share of .75), y 0 = top .. 1 = foot
 TWEAKS = {   # name: (note, share, lines)
     "now": ("now", .5, [[(0, 0), (1, 0)], [(.5, 0), (0, 1)], [(1, 0), (0, .5)]]),
@@ -105,7 +105,7 @@ for n in filter(None, os.environ.get("WRITE", "").split(",")):
     d = json.loads(json.dumps(D))
     d["lines"][L], d["widths"][L] = [[list(p) for p in l] for l in TWEAKS[n][2]], TWEAKS[n][1]
     d["method"] += f"; {L} tweaked by hand: {n} ({TWEAKS[n][0]}), runs/letter_tweaks.py"
-    p = f"{HERE}/out/tejameskri_v3_qap_n50x{L}{n}_c.json"
+    p = f"{HERE}/out/print_letters_n50x{L}{n}_c.json"
     assert not os.path.exists(p), p
     json.dump(d, open(p, "w"), indent=1, ensure_ascii=False)
     print("wrote", p)

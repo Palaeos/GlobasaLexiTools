@@ -29,7 +29,7 @@ import human_reader as HR                      # noqa: E402
 
 ASPECT, RWF, GAPG, GAP = .75, 5 / 9, .128, FP.GAP
 NW = float(os.environ.get("N_THIN_W", .2))
-QAP = json.load(open(os.path.join(OUT, f"tejameskri_v3_qap{os.environ.get('QAP_TAG', '_pn2')}.json"), encoding="utf8"))
+QAP = json.load(open(os.path.join(OUT, f"print_letters{os.environ.get('QAP_TAG', '_pn2')}.json"), encoding="utf8"))
 LINES = {c: [[tuple(p) for p in l] for l in ls] for c, ls in QAP["lines"].items()}
 WF = QAP.get("widths", {})
 SLOT = NW * RWF * ASPECT
