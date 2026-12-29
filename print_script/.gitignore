@@ -14,3 +14,12 @@
 /out/tejameskri_v2/
 /out/tejameskri_essence.*
 /out/v2_*
+# Letter sets that rearrange Jirexin's letters, and the tools made for them (user, 2026-12-29: publish only what is not derived from Tejameskri)
+/spirit_variants.py
+/small_signs.py
+/compare_v5.py
+/morpheme_render.py
+/pixel_test.py
+/derivative_glyphs.py
+/font_styles.py
+/OVERNIGHT_HANDOVER_2026-12-08.md
