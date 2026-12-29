@@ -13,7 +13,8 @@ Own-cost skip (plan): letters whose own cost for every onset exceeds what that o
 need not be computed; SKIP_FILE_t{tier}.npy marks them (written by the search once a fit exists). A missing record is never "bad":
 ondemand(masks) computes any letter's data later. Without a fit the share skipped is 0.
 Commands (no argparse, env only):  python quad_reader_build.py basis ; TIERS=1,2 python quad_reader_build.py build
-Env: READER_DIR, TIERS (default 1), CHUNK (default 1000), RAYON_NUM_THREADS (the caller sets it; <= 2), BASIS_PER (default 150)."""
+Env: READER_DIR, TIERS (default 1), CHUNK (default 1000), RAYON_NUM_THREADS (the caller sets it; <= 2), BASIS_PER (default 150),
+EXACT_W (narrow drawings at their exact width)."""
 import json
 import os
 import sys
@@ -33,6 +34,7 @@ DIR = os.environ.get("READER_DIR", "/media/paleos/Warehouse2/Language/Claude/qua
 SIZES = [(HR.CW, HR.CH), (7, 9), (5, 7)]
 K = int(os.environ.get("BASIS_K", 128))   # 64 left up to 1.0 noise units on the pooled 6 transforms (rounded, narrow); 128: max .003
 CHUNK = int(os.environ.get("CHUNK", 1000))
+EXACT_W = os.environ.get("EXACT_W", "0") == "1"   # narrow drawings at their exact width (2026-12-29, NARROW_W=.375)
 os.makedirs(DIR, exist_ok=True)
 fast = HR._fast()
 assert fast is not None, "needs the Rust reader (globasa_fast)"
@@ -46,7 +48,9 @@ def glyph(mask, rounded=False):
 def descs(masks, size, narrow=False, rounded=False):
     """(6, n, d) float32 descriptors of the letters at one reading size (all 6 transforms)."""
     w, h = size
-    wn = max(3, round(w * FP.NARROW_W / FP.ASPECT)) if narrow else w
+    wn = w
+    if narrow:                                    # whole pixels: .45 and .375 are the same at 7 x 9 and 5 x 7 px; EXACT_W=1 keeps the fraction
+        wn = w * FP.NARROW_W / FP.ASPECT if EXACT_W else max(3, round(w * FP.NARROW_W / FP.ASPECT))
     gl = [glyph(m, rounded) for m in masks]
     flat, d = fast.reader_descs(gl, [(float(wn), float(h))] * len(gl), float(w), float(h), PARAMS, 6)
     return np.asarray(flat, np.float32).reshape(6, len(gl), d)

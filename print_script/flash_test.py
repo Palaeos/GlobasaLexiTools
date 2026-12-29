@@ -7,7 +7,7 @@ covers them, and only then a cue says which of the three to report (user, 2026-1
 attention"); the reader picks what they saw from up to six blocks. Nobody has to know the script. Writes one self-contained HTML file.
 Alternatives: vowels, medials, codas = every sign of the slot on the same letter; onsets and medial + coda stacks = the three the simulated
 reader takes most for the target, and two others at random. The page also carries that reader's likeness, to compare people with it.
-Usage: flash_test.py [out.html] [onset set tag]   (default out/flash_test.html _w10bn6_c; signs as in runs/sac2.sh: SIGN_SET, SLOT_GAP ...)"""
+Usage: flash_test.py [out.html] [onset set tag]   (default out/flash_test.html _n50xyC1_c; signs as in runs/sac2.sh: SIGN_SET, SLOT_GAP ...)"""
 import json
 import os
 import subprocess
@@ -19,7 +19,7 @@ import scipy.stats
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(HERE, "out", "flash_test.html")
-tag = sys.argv[2] if len(sys.argv) > 2 else "_w10bn6_c"
+tag = sys.argv[2] if len(sys.argv) > 2 else "_n50xyC1_c"
 sys.path.insert(0, HERE)
 import human_reader as HR          # noqa: E402  (changes the cwd: absolute paths only below)
 
@@ -80,7 +80,7 @@ for i, (s, e) in enumerate(zip(stim, d["extra"])):
     s.update(l=r3(e["lines"]), w=round(e["adv"], 3), kl=[round(k, 3) for k in e["kern_l"]], kr=[round(k, 3) for k in e["kern_r"]],
              r={str(j): [round(like[h](i, j), 5) for h in SIZES] for j in sets[s["s"]] + (same_letter[spec[i][0][1][0]] if s["g"] == "onset" else []) if j != i})
 near = [{"l": r3(g["lines"]), "w": round(g["adv"], 3), "n": g["n"]} for g in [g for g in d["glyphs"] if g["onset"]][:40]]
-data = {"set": tag, "signs": os.path.basename(os.environ.get("SIGN_SET", "sign_set_f1.json")), "sizes": SIZES, "gap": round(d["gap"], 4),
+data = {"set": tag, "signs": os.path.basename(os.environ.get("SIGN_SET", "sign_set_h1.json")), "sizes": SIZES, "gap": round(d["gap"], 4),
         "stim": stim, "near": near, "nk": [[round(k, 3) for k in r] for r in d["near_kern"]]}
 html = open(os.path.join(HERE, "flash_test_template.html"), encoding="utf8").read()
 assert html.count("/*DATA*/null") == 1

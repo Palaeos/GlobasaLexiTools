@@ -1,8 +1,10 @@
 """Corpus viewer (user, 2026-12-28: "Make a viewer of the corpus with the most promising script"): every text of Doxo_passages_extended.tmx
-in the print script, as one self-contained page out/corpus_viewer.html. Script: onset set w10b, signs f1 (runs/sac2.sh), the base
+in the print script, as one self-contained page out/corpus_viewer.html. Script: onset set n50xyC1 (n50x with a tidier y), signs h1 (runs/sac2.sh), the base
 styles (flat, Song) refined by typography.py; the page (corpus_viewer_template.html) breaks the lines itself with the layout rules of
 script_sheet.py. Paragraphs come from doxo-pages-grav and Corpora/thirty_paragraph_breaks.tsv; a text found in neither has one sentence per line.
 Contains texts under copyright (Christie, Graham): the output is git-ignored, for local use.
+The public page (user, 2026-12-29: "share the script work on the public word viewer") is made by export_word_viewer_site.py: PUBLIC=1 adds the
+site menu and an introduction (corpus_viewer_about.html), EXCLUDE_TEXTS (JSON list) leaves out the texts whose names begin so.
 Usage: corpus_viewer.py [out.html] [onset set tag]"""
 import copy
 import csv
@@ -26,7 +28,7 @@ import typography as T             # noqa: E402
 from punctuation import PUNCT      # noqa: E402
 
 out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(HERE, "out", "corpus_viewer.html")
-tag = sys.argv[2] if len(sys.argv) > 2 else "_w10bn6_c"
+tag = sys.argv[2] if len(sys.argv) > 2 else "_n50xyC1_c"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")     # the page splits words by the same rule
 READING = {"vanege": "vaneje"}                     # stays in Latin type, its reading beneath (user, 2026-12-28)
@@ -103,6 +105,10 @@ def place(units, blocks):
     return o
 
 
+EXCLUDE = tuple(json.loads(os.environ.get("EXCLUDE_TEXTS", "[]")))
+assert EXCLUDE or os.environ.get("PUBLIC") != "1", "a public page needs EXCLUDE_TEXTS"
+
+
 def read_corpus():
     texts = {}
     for _, tu in ET.iterparse(os.path.join(ROOT, "Doxo_passages_extended.tmx")):
@@ -110,7 +116,7 @@ def read_corpus():
             segs = {v.get(XML_LANG): " ".join("".join(v.find("seg").itertext()).split()) for v in tu.findall("tuv")}
             g = segs.pop("glb", "") or segs.pop("qgb", "")
             ctx = next((p.text for p in tu.findall("prop") if p.get("type") == "x-context"), "?")
-            if g:
+            if g and not ctx.startswith(EXCLUDE):
                 texts.setdefault(ctx, []).append((g, {k: re.sub(r"\*\*|__", "", v) for k, v in segs.items() if v and "-x-" not in k}))
             tu.clear()
     pages = [md_blocks(p) for p in glob.glob(os.path.join(ROOT, "doxo-pages-grav/**/*.eng.md"), recursive=True)]
@@ -228,7 +234,7 @@ count["body"].update({w: 1 for ws in KEY.values() for w in ws if w not in count[
 count["body"].update(READING.values())
 vocab = sorted(count["body"])
 
-inputs = [os.path.join(HERE, f) for f in ("saccade_info.py", "headline_signs.py", "blockgram.py", "runs/sac2.sh", os.environ.get("SIGN_SET", "out/sign_set_f1.json"), f"out/tejameskri_v3_qap{tag}.json")] + [os.path.join(ROOT, "word-list.csv")]
+inputs = [os.path.join(HERE, f) for f in ("saccade_info.py", "headline_signs.py", "blockgram.py", "runs/sac2.sh", os.environ.get("SIGN_SET", "out/sign_set_h1.json"), f"out/tejameskri_v3_qap{tag}.json")] + [os.path.join(ROOT, "word-list.csv")]
 state = [" ".join(vocab), tag] + [os.path.getmtime(p) for p in inputs if os.path.exists(p)] + [f"{k}={v}" for k, v in sorted(os.environ.items()) if k in ("SIGN_SET", "SIGNS", "ROW", "MED")]
 dump = os.path.join(HERE, "cache", f"viewer_dump_{hashlib.md5(json.dumps(state).encode()).hexdigest()[:12]}.json")
 if not os.path.exists(dump):                       # the block shapes of all words: remade when a word, the set or the drawing code changes
@@ -311,5 +317,7 @@ data = {"compact": compact, "texts": texts, "paths": list(pool_), "glyphs": glyp
         "gap": round(DUMP["gap"] * 1000), "space": round(DUMP["space"] * 1000), "set": tag.strip("_")}
 html = open(os.path.join(HERE, "corpus_viewer_template.html"), encoding="utf8").read()
 html = html.replace("/*DATA*/null", json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c"))
+about = open(os.path.join(HERE, "corpus_viewer_about.html"), encoding="utf8").read() if os.environ.get("PUBLIC") == "1" else ""
+html = html.replace("<!--SITE-->\n", about, 1)
 open(out, "w", encoding="utf8").write(html)
 print(f"wrote {out}: {len(texts)} texts, {len(vocab)} words, {len(glyphs)} glyphs, {len(html) / 1e6:.1f} MB")

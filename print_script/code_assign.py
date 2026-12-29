@@ -61,6 +61,9 @@ AES_W = float(os.environ.get("AES_W", 0))
 # descent look (user, 2026-12-28, a TIE-BREAKER: "look like it descends from the Phoenician script", Aramaic branch included; phoenician.py):
 # ANC_W x distance from the sound's ancestral forms, averaged like AES_W; per letter, so a unary table
 ANC_W = float(os.environ.get("ANC_W", 0))
+# ANC_WRONG (user, 2026-12-29: "Add the small penalty"): x likeness to ANOTHER sound's letter (c = H, x = I), added to that distance; .3 in
+# runs/search_width.sh, 0 = the runs before
+ANC_WRONG = float(os.environ.get("ANC_WRONG", 0))
 TABU_ITERS, TENURE = int(os.environ.get("TABU_ITERS", 2000)), int(os.environ.get("TENURE", 40))   # robust tabu search
 FLOOR, START_W = 2e-5, 2.
 
@@ -463,10 +466,20 @@ allowed[1:, CARRIER] = False
 if os.environ.get("NULL_RING") == "1":               # the null onset keeps its ring (user; step 6): no other codeword for it
     allowed[0] = False
     allowed[0, RING] = True
+FREE_NULL = os.environ.get("FREE_NULL") == "1"       # the vowel carrier's shape is searched too (user, 2026-12-29: "free up the vowel initial
+_ringn = CODES.index(CODES[RING] + "~") if CODES[RING] + "~" in CODES else RING           # onset for the search"); ring, wide or narrow, in its pool
+if FREE_NULL:
+    assert os.environ.get("NULL_RING") != "1", "FREE_NULL and NULL_RING exclude each other"
+    allowed[0, _ringn] = True
+    allowed[1:, _ringn] = False                      # the ring stays the carrier's (and the medial w's) alone
 allowed[:, X_OUT] = False
 if os.environ.get("POOL_FROM"):                      # only the shapes of an earlier set, dealt out anew (the swap test of the price
     _pf = set(json.load(open(os.environ["POOL_FROM"], encoding="utf8"))["results"][0]["letters"].values())   # approach, with ORDER=1)
     allowed &= np.array([c in _pf for c in CODES])[None, :]
+if os.environ.get("FORBID"):                         # one-pool rule (user, 2026-12-27): shapes taken by the medials or the -n bar, no onset
+    allowed[:] &= ~np.isin(np.char.rstrip(np.array(CODES), "~"), os.environ["FORBID"].split(","))[None, :]
+if os.environ.get("WIDE_ONLY") == "1":               # no narrow drawings (width floor: every onset at least about as wide as the average Latin letter,
+    allowed &= ~np.char.endswith(np.array(CODES), "~")[None, :]          # user 2026-12-28; the narrow .45 letters are 70% of it, runs/width_yardstick.py)
 print("codewords within budget per letter: " + " ".join(f"{c} {int(allowed[i].sum())}" for i, c in enumerate(LET)),
       flush=True)
 if os.environ.get("DUMP_TERMS"):                     # quad_tier_prune.py: the letter-level terms of the objective, then stop
@@ -609,7 +622,8 @@ _lines = [[[(x * w_, y) for x, y in l] for l in FP.realize(c, {"round": ROUND_SQ
           for c, w_ in zip(CODES, WID)]
 import naturalness as NAT                                  # noqa: E402
 _nat_ref = NAT.reference()
-_nat_path = os.path.join(OUT, "naturalness_codes.json")    # cache: code (with ~) -> stats, under the reference key
+_nw = "" if FP.NARROW_W == .45 else f"_n{FP.NARROW_W:g}"   # the cache names letters by code only: another narrow width, another file
+_nat_path = os.path.join(OUT, f"naturalness_codes{_nw}.json")    # cache: code (with ~) -> stats, under the reference key
 _nat_c = json.load(open(_nat_path, encoding="utf8")) if os.path.exists(_nat_path) else {}
 if _nat_c.get("key") != _nat_ref["key"]:
     _nat_c = {"key": _nat_ref["key"], "codes": {}}
@@ -628,6 +642,8 @@ AES = np.zeros(NC)
 if AES_W:
     import letter_beauty as LB                              # noqa: E402
     AES = np.array([LB.of_code(c, FP.ASPECT, float(WID[np.char.endswith(CODES, "~")].min())) [0] for c in CODES])
+    if FREE_NULL:                                       # drawn as a circle, not as the box of its code: one stroke, symmetric
+        AES[[RING, _ringn]] = 0.
 print(f"naturalness: {_new} codewords measured; pen/junction/ink weights {PEN_W:g}/{JUNC_W:g}/{INK_W:g}", flush=True)
 
 
@@ -831,6 +847,8 @@ ANC = np.zeros((len(freq), NC))
 if ANC_W:
     import phoenician as PH                                 # noqa: E402
     ANC = PH.distance(CODES, LET)[0]
+    if ANC_WRONG:                                           # look-alikes from other sounds, in units of the ancestral distance
+        ANC = ANC + ANC_WRONG * PH.wrong(CODES, LET)[0]
 
 
 def parts(a):

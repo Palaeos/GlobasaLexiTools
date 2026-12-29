@@ -14,6 +14,7 @@
 #         tmx_viewer.html, pos_viewer.html, corpus_data.js, word_viewer_scripts.js,
 #         Source Sans 3 in ~/.local/share/fonts/SourceSans3 (optional).
 # Output: site_build/ (git-ignored), ready to copy into Palaeos/globasa-tools.
+#   script.html (left out with SCRIPT_PAGE=0; the corpus in the print script, print_script/corpus_viewer.py, without the excluded texts),
 #   index.html, tmx.html, pos.html, *.js, fonts/, .nojekyll, LICENSE, SOURCES.json
 #   data/i18n.json, etym_langs.json, lang_coverage.json, tags.json, glossary.json,
 #   translation_langs.json
@@ -45,6 +46,10 @@ SITE_EXCLUDE_CONTEXTS = (
 )
 PAGES = {"index.html": "word_viewer.html", "tmx.html": "tmx_viewer.html", "pos.html": "pos_viewer.html"}
 SCRIPTS = ["word_viewer_scripts.js", "corpus_data.js"]
+# The page of the print script (SCRIPT_PAGE=0 leaves it and its menu link out). User, 2026-12-29: publish what is not derived from Jirexin's
+# Tejameskri; the page shows only the searched letters, never a set that rearranges Jirexin's.
+SCRIPT_PAGE = os.environ.get("SCRIPT_PAGE") != "0"
+SCRIPT_LINK = '    <a href="/script" data-static-href="script.html">Script</a>\n'
 MODE_SERVER = '<meta name="wv-mode" content="server">'
 MODE_STATIC = '<meta name="wv-mode" content="static">'
 
@@ -251,10 +256,12 @@ def export_assets():
     for out_name, src in PAGES.items():
         with open(os.path.join(BASE_DIR, src), encoding="utf-8") as f:
             html = f.read()
+        if html.count(SCRIPT_LINK) != 1:
+            sys.exit(f"{src}: expected one script link")
         if html.count(MODE_SERVER) != 1:
             sys.exit(f"{src}: expected one {MODE_SERVER}")
         with open(os.path.join(OUT_DIR, out_name), "w", encoding="utf-8") as f:
-            f.write(html.replace(MODE_SERVER, MODE_STATIC))
+            f.write(html.replace(MODE_SERVER, MODE_STATIC).replace(SCRIPT_LINK, SCRIPT_LINK if SCRIPT_PAGE else ""))
     for name in SCRIPTS:
         shutil.copy(os.path.join(BASE_DIR, name), OUT_DIR)
     shutil.copy(os.path.join(BASE_DIR, "LICENSE"), OUT_DIR)
@@ -275,6 +282,13 @@ def export_assets():
         print(f"  Warning: Source Sans 3 not in {FONT_SRC} (fallback: the page uses its font stack)")
 
 
+def export_script_page():
+    """The corpus in the print script as one self-contained page (about 1 minute). Leaves out the same texts as the rest of the site."""
+    subprocess.run([sys.executable, os.path.join(BASE_DIR, "print_script", "corpus_viewer.py"), os.path.join(OUT_DIR, "script.html")], check=True,
+                   stdout=subprocess.DEVNULL, env=dict(os.environ, PUBLIC="1", EXCLUDE_TEXTS=json.dumps(SITE_EXCLUDE_CONTEXTS)))
+    print(f"  script.html: {os.path.getsize(os.path.join(OUT_DIR, 'script.html')) / 1e6:.1f} MB")
+
+
 def write_sources():
     def git(*args):
         return subprocess.run(["git", "-C", BASE_DIR, *args], capture_output=True, text=True).stdout.strip()
@@ -292,7 +306,7 @@ def write_sources():
 
 # ---------------------------------------------------------------- audit
 
-ALLOWED_TOP = {"index.html", "tmx.html", "pos.html", "LICENSE", "SOURCES.json", ".nojekyll", OUT_MARKER,
+ALLOWED_TOP = {"index.html", "tmx.html", "pos.html", *(["script.html"] if SCRIPT_PAGE else []), "LICENSE", "SOURCES.json", ".nojekyll", OUT_MARKER,
                *SCRIPTS}
 FORBIDDEN_STRINGS = ["pronunciation_file", "pronunciation_voice", "glb-x-fokus", "/audio/", "giphy.com",
                      *SITE_EXCLUDE_CONTEXTS]
@@ -313,7 +327,7 @@ def audit():
                 problems.append(f"unexpected font file {rel}")
             elif top not in ("data", "fonts") and rel_root != ".":
                 problems.append(f"unexpected directory {rel}")
-            if top == "data":
+            if top in ("data", "script.html"):
                 with open(os.path.join(root, name), encoding="utf-8") as f:
                     text = f.read()
                 for bad in FORBIDDEN_STRINGS:
@@ -343,6 +357,11 @@ dropped = export_dictionary(wv, client)
 print("Exporting TMX/PoS corpus...")
 export_corpus(wv, client)
 export_assets()
+if SCRIPT_PAGE:
+    print("Exporting the script page...")
+    export_script_page()
+else:
+    print("Script page left out (SCRIPT_PAGE=0)")
 write_sources()
 if dropped:
     unique_dropped = sorted(set(dropped))

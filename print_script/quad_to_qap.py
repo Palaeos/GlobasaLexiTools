@@ -18,7 +18,7 @@ letters = ca["letters"] if run < 0 else ca["all_runs"][run]["letters"]
 tpl = json.load(open(os.environ.get("QAP_TEMPLATE", os.path.join(HERE, "out", "tejameskri_v3_qap_pn2.json")), encoding="utf8"))
 out = json.loads(json.dumps(tpl))
 for c, code in letters.items():
-    if c == "∅":
+    if c == "∅" and code.rstrip("~") == "[ab][ad][bc][cf][dg][fi][gh][hi]":      # another carrier (code_assign FREE_NULL=1) is drawn from its code
         out["assignment"][c] = code
         out["lines"][c] = [[[.5 + .5 * math.cos(2 * math.pi * k / 32), .5 + .5 * math.sin(2 * math.pi * k / 32)] for k in range(33)]]
         out["widths"][c] = float(os.environ.get("NULL_W", 1))     # NULL_W: a narrower ring (user, 2026-12-28); .6 = the narrow letters

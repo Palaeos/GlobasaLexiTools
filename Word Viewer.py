@@ -68,6 +68,7 @@ ANNOTATE_HTML = os.path.join(BASE_DIR, "annotate_alignments.html")
 GOLD_DIR = os.path.join(BASE_DIR, "gold_alignments")
 TMX_VIEWER_HTML = os.path.join(BASE_DIR, "tmx_viewer.html")
 POS_VIEWER_HTML = os.path.join(BASE_DIR, "pos_viewer.html")
+SCRIPT_VIEWER_HTML = os.path.join(BASE_DIR, "print_script", "out", "corpus_viewer.html")
 IMAGES_CURATOR_HTML = os.path.join(BASE_DIR, "images_curator.html")
 IMAGES_REVIEW_HTML = os.path.join(BASE_DIR, "images_review.html")
 COURSE_RANKING_CSV = os.path.join(BASE_DIR, "Doxo_course_ranking.csv")
@@ -2636,6 +2637,14 @@ def _pos_tokenize_page(raw_entries):
 @app.route("/pos")
 def pos_viewer():
     return send_file(POS_VIEWER_HTML)
+
+
+@app.route("/script")
+def script_viewer():
+    """The corpus in the print script, all texts (local only; the public page is made by export_word_viewer_site.py)."""
+    if not os.path.exists(SCRIPT_VIEWER_HTML):
+        return "Not built yet: run print_script/corpus_viewer.py", 404
+    return send_file(SCRIPT_VIEWER_HTML)
 
 
 @app.route("/api/pos/languages")

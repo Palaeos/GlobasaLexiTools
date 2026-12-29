@@ -43,9 +43,12 @@ svg .gl { fill:var(--dim); }
 [hidden] { display:none !important; }
 @media (max-width:640px) { header { position:static; } #info .in { grid-template-columns:1fr; } .btns { justify-content:flex-start; } }
 @media print { header, #info, #key { display:none !important; } main { padding:0; } .b { break-inside:avoid; } }
+#about { background:var(--bar); padding:10px 16px 2px; } #about nav a { margin-right:14px; } #about a { color:var(--pick); }
+#about div { max-width:46em; } #about h1 { font-size:20px; margin:8px 0 4px; } #about p { margin:0 0 8px; }
 </style>
 </head>
 <body>
+<!--SITE-->
 <header>
   <label>Text <select id="text"></select></label>
   <label id="jumpl">Section <select id="jump"></select></label>

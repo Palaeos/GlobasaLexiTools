@@ -5,7 +5,8 @@ observer of compactness.py (eye blur, noise fixed on Latin): misread blocks per 
   1. tables: misreads for every pair (value a with sign k, value b with sign l), summed over all their blocks, at SIZES px letter height (GPU)
   2. exact search over the five signs under the rules of DECISIONS.md: kinds differ, e is round, a has none, no shape of the shared pool that
      is taken (upright stroke = -n, T / rise / V / ring = medials), at most MAX_W wide; small prices for strokes and for uneven ink as before
-Needs out/corpus_viewer.html and its dump in cache/ (corpus_viewer.py). Output: out/sign_px.json (best sets) + a printed list.
+NOTE 2026-12-29: NOW below is still the old set f1, but the viewer page has the default since then (letters n50x, signs h1: i one dot, o two, u arch).
+Before the next search put h1 into NOW and the candidates. Needs out/corpus_viewer.html and its dump in cache/ (corpus_viewer.py). Output: out/sign_px.json (best sets) + a printed list.
 Usage: sign_search_px.py   (env: HEIGHTS=0 = every sign at the height it has now; MAX_W; TOP;
 FINE=1 = only the present kinds, in finer steps of size and height, white of at least .07 between two bars; -> out/sign_px_fine.json)"""
 import ast

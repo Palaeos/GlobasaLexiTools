@@ -96,7 +96,7 @@ def wide_pool(c):
     import letter_beauty as LB
     import quad_frame as Q
     ids = lambda code: frozenset(Q.IDX[f + "]"] for f in code.rstrip("~").split("]") if f)
-    on = {k: ids(v) for k, v in json.load(open(f"{HERE}/out/tejameskri_v3_qap_{os.environ.get('ONSETS', 'w10bn6')}_c.json"))["assignment"].items()}
+    on = {k: ids(v) for k, v in json.load(open(f"{HERE}/out/tejameskri_v3_qap_{os.environ.get('ONSETS', 'n50xyC1')}_c.json"))["assignment"].items()}
     c = dict(c, slashes=("slashes", [[(0., 1.), (.45, 0.)], [(.55, 1.), (1., 0.)]], 2), backslashes=("backslashes", [[(0., 0.), (.45, 1.)], [(.55, 0.), (1., 1.)]], 2),
              pair=("pair", [[(.15, 0.), (.15, 1.)], [(.85, 0.), (.85, 1.)]], 2))
     seen = set()
